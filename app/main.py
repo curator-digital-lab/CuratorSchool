@@ -1,0 +1,90 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from app.routes.directions import directions_router
+from app.routes.students import students_router
+from app.routes.export import export_router
+from app.routes.teams import team_router
+from app.routes.tools import tools_router
+from app.routes.emails import emails_router
+from app.routes.mentors import mentors_router
+from app.routes.rating import rating_router
+from app.routes.wb import wb_router
+from app.routes.accounts import accounts_router
+from app.routes.academy import academy_router
+from app.routes.telegram import telegram_router
+from app.services.mail import notification_worker
+
+from app.config import app_settings
+
+
+# --- Middleware для принудительной подмены схемы по X-Forwarded-Proto ---
+
+
+class ForceHTTPSMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        if request.headers.get("x-forwarded-proto", "http") == "https":
+            request.scope["scheme"] = "https"
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    task = asyncio.create_task(notification_worker()) if app_settings.SMTP_HOST and app_settings.MAIL_FROM else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(lifespan=lifespan)
+
+# Сессии
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=app_settings.SECRET_KEY,
+    same_site="lax",
+    https_only=app_settings.SESSION_HTTPS_ONLY,
+)
+
+app.add_middleware(ForceHTTPSMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, exc):
+    return JSONResponse(
+        {"detail": [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]},
+        status_code=422,
+    )
+
+
+# --- Auth routes ---
+@app.get("/")
+async def root():
+    return RedirectResponse(url="/login")
+
+
+# --- Routers ---
+app.include_router(accounts_router)
+app.include_router(telegram_router)
+app.include_router(academy_router)
+app.include_router(directions_router)
+app.include_router(students_router)
+app.include_router(export_router)
+app.include_router(team_router)
+app.include_router(tools_router)
+app.include_router(emails_router)
+app.include_router(mentors_router)
+app.include_router(rating_router)
+app.include_router(wb_router)

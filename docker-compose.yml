@@ -1,0 +1,17 @@
+
+services:
+  web:
+    build: .
+    container_name: fastapi_panel_admin   # уникальное имя контейнера
+    ports:
+      - "8001:8000"   # локальный порт на сервере (не пересекается с другим сайтом)
+    env_file:
+      - .env
+    restart: always
+    networks:
+      - web
+
+networks:
+  web:
+    external: true   # используем существующую сеть nginx
+

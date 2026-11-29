@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block title %}Распределение студента{% endblock %}
+{% block content %}
+<div class="max-w-xl mx-auto space-y-4">
+  <a href="/students/" class="text-sm text-teal-700 underline">К списку студентов</a>
+  <section class="bg-white border border-gray-200 rounded-xl p-5 sm:p-6">
+    <h1 class="text-2xl font-bold">Распределение студента</h1>
+    <p class="mt-1 text-gray-600">{{ student.full_name }}</p>
+    {% if saved %}
+      <p class="mt-4 rounded-lg bg-teal-50 px-3 py-2 text-teal-800" role="status">Распределение сохранено.</p>
+    {% endif %}
+    <form method="post" action="/students/{{ student.user_id }}/placement" class="mt-5 space-y-4">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="block font-medium">Институт
+        <select name="institute" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2">
+          <option value="">Не указан</option>
+          {% if current_institute and current_institute not in institutes %}
+            <option value="{{ current_institute }}" selected>{{ current_institute }}</option>
+          {% endif %}
+          {% for institute in institutes %}
+            <option value="{{ institute }}" {% if institute == current_institute %}selected{% endif %}>{{ institute }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% for block in blocks %}
+        <label class="block font-medium">Команда в блоке {{ block }}
+          <select name="block{{ block }}_group" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2">
+            <option value="0">Без команды</option>
+            {% for group in groups if group.block_id == block %}
+              <option value="{{ group.id }}" {% if group.id == current_groups.get(block) %}selected{% endif %}>{{ group.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      {% endfor %}
+      <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 font-medium text-white hover:bg-teal-800">
+        Сохранить
+      </button>
+    </form>
+  </section>
+</div>
+{% endblock %}

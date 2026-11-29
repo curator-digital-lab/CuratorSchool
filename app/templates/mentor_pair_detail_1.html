@@ -1,0 +1,199 @@
+{% extends "layout.html" %}
+{% block content %}
+
+<div x-data="pairDetailApp({{ group_id }})"
+     x-init="init()"
+     class="max-w-7xl mx-auto px-4 py-8">
+
+    <a href="/mentors/"
+       class="text-gray-500 hover:text-gray-800 text-sm">
+        ← Назад
+    </a>
+
+    <!-- Tabs -->
+    <div class="mt-6 border-b flex space-x-6 overflow-x-auto whitespace-nowrap">
+        <button @click="tab='students'" :class="tabClass('students')">Перваки</button>
+        <button @click="tab='tests'" :class="tabClass('tests')">Тесты</button>
+        <button @click="tab='photos'" :class="tabClass('photos')">Фото</button>
+    </div>
+
+    <!-- ================= STUDENTS ================= -->
+    <div x-show="tab==='students'" class="mt-6">
+
+        <div class="w-full overflow-x-auto rounded-2xl border">
+            <table class="w-full min-w-[1100px] text-sm">
+
+                <thead class="bg-gray-50 text-xs uppercase text-gray-600">
+                    <tr>
+                        <th class="px-4 py-3 w-[60px]">№</th>
+                        <th class="px-4 py-3 w-[240px] text-left">ФИО</th>
+                        <th class="px-4 py-3 w-[200px] text-left">ИКГ</th>
+                        <th class="px-4 py-3 w-[130px] text-left">Telegram</th>
+                        <th class="px-4 py-3 w-[60px] text-center">1</th>
+                        <th class="px-4 py-3 w-[60px] text-center">2</th>
+                        <th class="px-4 py-3 w-[60px] text-center">3</th>
+                        <th class="px-4 py-3 w-[80px] text-center">Баллы</th>
+                        <th class="px-4 py-3 w-[80px] text-center">Отказ</th>
+                        <th class="px-4 py-3 w-[300px] text-left">Характеристика</th>
+                    </tr>
+                </thead>
+
+                <tbody class="divide-y">
+                    <template x-for="(s, index) in students" :key="s.student_id">
+                        <tr :class="s.dropout ? 'bg-red-50 hover:bg-red-100' : 'hover:bg-gray-50'" class="transition">
+                            <td class="px-4 py-3 text-center" x-text="index+1"></td>
+
+                            <td class="px-4 py-3 font-medium break-words">
+                                <a :href="`/students/${s.student_id}`"
+                                   @click="localStorage.setItem('student_back_url', window.location.href)"
+                                   class="hover:text-blue-600 hover:underline"
+                                   x-text="s.full_name">
+                                </a>
+                            </td>
+
+                            <td class="px-4 py-3 break-words" x-text="s.ikg"></td>
+
+                            <td class="px-4 py-3">
+                                <a :href="formatTelegram(s.tg_link)"
+                                   target="_blank"
+                                   class="text-blue-600 hover:underline">
+                                    Telegram
+                                </a>
+                            </td>
+
+                            <td class="px-4 py-3 text-center" x-text="s.day1 ?? '-'"></td>
+                            <td class="px-4 py-3 text-center" x-text="s.day2 ?? '-'"></td>
+                            <td class="px-4 py-3 text-center" x-text="s.day3 ?? '-'"></td>
+
+                            <td class="px-4 py-3 text-center font-semibold whitespace-nowrap"
+                                :class="s.total >= 15 ? 'text-green-600' : 'text-red-500'"
+                                x-text="s.total"></td>
+
+                            <td class="px-4 py-3 text-center text-red-500 font-semibold"
+                                x-text="s.dropout ? '✓' : ''"></td>
+
+                            <td class="px-4 py-3 text-xs text-gray-600 break-words"
+                                x-text="s.characteristic"></td>
+                        </tr>
+                    </template>
+                </tbody>
+
+            </table>
+        </div>
+    </div>
+
+    <!-- ================= TESTS ================= -->
+    <div x-show="tab==='tests'" class="mt-6">
+        <div class="w-full overflow-x-auto rounded-2xl border">
+            <table class="w-full min-w-[900px] text-sm">
+
+                <thead class="bg-gray-50 text-xs uppercase text-gray-600">
+                    <tr>
+                        <th class="px-4 py-3 w-[260px] text-left">ФИО</th>
+                        <th class="px-4 py-3 w-[120px] text-center">ИКГ</th>
+                        <th class="px-4 py-3 w-[130px] text-left">Telegram</th>
+                        <th class="px-4 py-3 w-[90px] text-center">Тест 1</th>
+                        <th class="px-4 py-3 w-[90px] text-center">Тест 2</th>
+                        <th class="px-4 py-3 w-[90px] text-center">Тест 3</th>
+                    </tr>
+                </thead>
+
+                <tbody class="divide-y">
+                    <template x-for="s in tests" :key="s.student_id">
+                        <tr class="hover:bg-gray-50 transition">
+                            <td class="px-4 py-3 font-medium break-words">
+                                <a :href="`/students/${s.student_id}`"
+                                   @click="localStorage.setItem('student_back_url', window.location.href)"
+                                   class="hover:text-blue-600 hover:underline"
+                                   x-text="s.full_name">
+                                </a>
+                            </td>
+
+                            <td class="px-4 py-3 text-center whitespace-normal break-all"
+                                x-text="s.ikg">
+                            </td>
+
+                            <td class="px-4 py-3">
+                                <a :href="formatTelegram(s.tg_link)"
+                                   target="_blank"
+                                   class="text-blue-600 hover:underline">
+                                    Telegram
+                                </a>
+                            </td>
+
+                            <td class="px-4 py-3 text-center text-lg font-semibold"
+                                x-text="s.lesson1 ? '✓' : '✕'"></td>
+                            <td class="px-4 py-3 text-center text-lg font-semibold"
+                                x-text="s.lesson2 ? '✓' : '✕'"></td>
+                            <td class="px-4 py-3 text-center text-lg font-semibold"
+                                x-text="s.lesson3 ? '✓' : '✕'"></td>
+                        </tr>
+                    </template>
+                </tbody>
+
+            </table>
+        </div>
+    </div>
+
+    <!-- ================= PHOTOS ================= -->
+    <div x-show="tab==='photos'"
+         class="mt-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8">
+
+        <template x-for="m in mentors" :key="m.mentor_id">
+            <div class="text-center">
+                <div class="aspect-[3/4] bg-gray-100 rounded-2xl overflow-hidden shadow-md">
+                    <img :src="m.photo_url"
+                         loading="lazy"
+                         class="w-full h-full object-cover">
+                </div>
+                <div class="mt-3 font-semibold break-words"
+                     x-text="m.full_name"></div>
+            </div>
+        </template>
+
+    </div>
+
+</div>
+
+<script>
+function pairDetailApp(groupId) {
+    return {
+        tab: 'students',
+        groupId: groupId,
+        students: [],
+        tests: [],
+        mentors: [],
+
+        tabClass(name) {
+            return this.tab === name
+                ? 'border-b-2 border-blue-600 text-blue-600 pb-3 font-semibold'
+                : 'text-gray-500 hover:text-gray-800 pb-3'
+        },
+
+        formatTelegram(link) {
+            if (!link) return '#'
+            if (link.startsWith('http')) return link
+            return `https://t.me/${link.replace('@','')}`
+        },
+
+        async init() {
+            try {
+                const [studentsRes, testsRes, mentorsRes] = await Promise.all([
+                    fetch(`/mentors/block/1/group/${this.groupId}/students`),
+                    fetch(`/mentors/block/1/group/${this.groupId}/tests`),
+                    fetch(`/mentors/block/1/group/${this.groupId}/mentors`)
+                ])
+
+                this.students = await studentsRes.json()
+                this.tests = await testsRes.json()
+                this.mentors = await mentorsRes.json()
+
+            } catch (error) {
+                console.error("Ошибка загрузки данных:", error)
+            }
+        }
+    }
+}
+</script>
+
+{% endblock %}

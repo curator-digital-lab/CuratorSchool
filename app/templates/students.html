@@ -1,0 +1,564 @@
+{% extends "layout.html" %}
+{% block title %}Студенты{% endblock %}
+
+{% block content %}
+
+<style>
+body { background:#f9fafb; }
+
+.toolbar {
+  display:flex; flex-wrap:wrap; gap:.75rem;
+  background:#fff; border:1px solid #e5e7eb;
+  border-radius:.75rem; padding:.75rem;
+}
+.input, .select {
+  padding:.55rem .75rem;
+  border:1px solid #d1d5db;
+  border-radius:.5rem;
+  font-size:.95rem;
+  width:100%;
+}
+.input-wrap { flex:1 1 220px; }
+
+table {
+  width:100%;
+  border-collapse:collapse;
+  background:#fff;
+  border:1px solid #e5e7eb;
+  border-radius:.75rem;
+  overflow:hidden;
+}
+th, td {
+  padding:.6rem 1rem;
+  border-bottom:1px solid #e5e7eb;
+  text-align:left;
+}
+th { background:#f3f4f6; }
+
+.mcard {
+  background:#fff;
+  border:1px solid #e5e7eb;
+  border-radius:.75rem;
+  padding:.75rem;
+}
+
+#noResultsBig {
+  display:none;
+  text-align:center;
+  color:#6b7280;
+  padding:2rem;
+  border:1px dashed #d1d5db;
+  background:#fafafa;
+  border-radius:.75rem;
+  margin-top:1rem;
+}
+
+#backToTop {
+  position:fixed;
+  right:1rem;
+  bottom:3rem;
+  width:2.5rem;
+  height:2.5rem;
+  border-radius:50%;
+  border:1px solid #d1d5db;
+  background:#fff;
+  display:none;
+  cursor:pointer;
+}
+
+.additional-groups {
+  margin-top: 1rem;
+  display: none;
+}
+
+.institute-page .additional-groups {
+  display: block;
+}
+
+.groups-container {
+  background: #f9fafb;
+  border-radius: 0.75rem;
+  padding: 1rem;
+}
+
+.groups-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.groups-header h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+.toggle-groups-btn {
+  background: #3b82f6;
+  color: white;
+  border: none;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.toggle-groups-btn:hover {
+  background: #2563eb;
+}
+
+.groups-grid {
+  display: none;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.75rem;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 0.5rem;
+}
+
+.groups-grid.show {
+  display: grid;
+}
+
+.group-item {
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  text-align: center;
+}
+
+.group-name {
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 0.25rem;
+}
+
+.group-count {
+  font-size: 0.875rem;
+  color: #6b7280;
+}
+
+@media (max-width: 768px) {
+  .groups-grid {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+  
+  .group-item {
+    padding: 0.625rem;
+  }
+}
+</style>
+
+<!-- Данные студентов в отдельном теге — VS Code не парсит его как JS -->
+<script type="application/json" id="students-data">{{ students | tojson | safe }}</script>
+
+<header class="mb-4 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <h1 class="text-2xl font-bold">Список студентов</h1>
+    <p class="text-gray-600 mt-1">Всего: {{ students|length }}</p>
+    <a href="/academy/schedule" class="inline-block mt-2 text-sm text-teal-700 underline">Команды и расписание</a>
+  </div>
+  {% if available_blocks %}
+    <details class="max-w-full" {% if team_status in ['invalid', 'duplicate', 'block', 'mentor'] %}open{% endif %}>
+      <summary class="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white">Добавить команду</summary>
+      <form method="post" action="/students/teams" class="mt-2 rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="institute_filter" value="{{ current_institute }}">
+        <label class="block text-sm font-medium">Название команды
+          <input name="name" class="input mt-1 w-full" maxlength="100" required>
+        </label>
+        <label class="block text-sm font-medium">Учебный блок
+          <select class="select mt-1 w-full" name="block_id" required>
+            {% for block in available_blocks %}<option value="{{ block }}">Блок {{ block }}</option>{% endfor %}
+          </select>
+        </label>
+        {% if mentors %}
+          <label class="block text-sm font-medium">Наставник
+            <select class="select mt-1 w-full" name="mentor_id">
+              <option value="0">Назначить позже</option>
+              {% for mentor in mentors %}
+                <option value="{{ mentor.user_id }}" {% if mentors|length == 1 %}selected{% endif %}>{{ mentor.full_name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% endif %}
+        <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white">Создать команду</button>
+      </form>
+    </details>
+  {% endif %}
+</header>
+
+{% if team_status == 'created' %}
+  <p role="status" class="mb-4 rounded-lg bg-teal-50 px-3 py-2 text-teal-800">
+    Команда добавлена.
+    {% if created_group %}<a href="/academy/schedule?group_id={{ created_group }}" class="underline">Настроить наставников и расписание</a>{% endif %}
+  </p>
+{% elif team_status in ['invalid', 'duplicate', 'block', 'mentor'] %}
+  <p role="alert" class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-red-800">
+    {{ {'invalid': 'Введите название команды.', 'duplicate': 'В этом блоке уже есть команда с таким названием.',
+        'block': 'Выберите доступный учебный блок.', 'mentor': 'Выберите действующего наставника.'}[team_status] }}
+  </p>
+{% endif %}
+
+<!-- ГРАФИК -->
+<section class="mb-4">
+  <div class="bg-white border border-gray-200 rounded-xl p-4">
+    <h2 class="text-lg font-semibold mb-3">
+      {% if current_institute %}Команды со студентами института {{ current_institute }}
+      {% else %}Топ-5 групп по количеству студентов{% endif %}
+    </h2>
+    <p id="chartStatus" class="text-sm text-gray-600" role="status">Загрузка диаграммы…</p>
+    <div id="chartContainer" class="relative" hidden>
+      <canvas id="studentsChart" role="img"></canvas>
+    </div>
+  </div>
+  
+  <!-- ДОПОЛНИТЕЛЬНЫЕ ГРУППЫ -->
+  <div id="additionalGroups" class="additional-groups">
+    <div class="groups-container">
+      <div class="groups-header">
+        <h3>Остальные команды</h3>
+        <button id="toggleGroupsBtn" class="toggle-groups-btn">
+          Показать все
+        </button>
+      </div>
+      <div id="groupsGrid" class="groups-grid"></div>
+    </div>
+  </div>
+</section>
+
+<section class="toolbar">
+  <div class="input-wrap">
+    <input id="fioFilter" class="input" placeholder="Поиск по ФИО">
+  </div>
+
+  <div class="input-wrap">
+    <input id="tgFilter" class="input" placeholder="Поиск по Telegram">
+  </div>
+
+  <select id="instFilter" class="select">
+    <option value="ALL">Все институты</option>
+    <option value="ИПГС">ИПГС</option>
+    <option value="ИГЭС">ИГЭС</option>
+    <option value="ИЦТМС">ИЦТМС</option>
+    <option value="ИАГ">ИАГ</option>
+    <option value="ИЭУКСН">ИЭУКСН</option>
+    <option value="ИИЭСМ">ИИЭСМ</option>
+    <option value="МФ">МФ</option>
+  </select>
+</section>
+
+<section class="mt-4 hidden md:block">
+  <table>
+    <thead>
+      <tr>
+        <th>ФИО</th>
+        <th>Группа</th>
+        <th>VK</th>
+        <th>Telegram</th>
+        <th>Команды</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+</section>
+
+<section id="cardsWrap" class="grid gap-3 md:hidden mt-3"></section>
+
+<div id="noResultsBig">Ничего не найдено</div>
+
+<button id="backToTop">↑</button>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+// Читаем данные из отдельного тега — никакого Jinja2 внутри JS
+const DATA = JSON.parse(document.getElementById('students-data').textContent);
+const params = new URLSearchParams(window.location.search);
+const institute = params.get('institute');
+
+const fioInput = document.getElementById('fioFilter');
+const tgInput = document.getElementById('tgFilter');
+const instSelect = document.getElementById('instFilter');
+const tableBody = document.getElementById('tableBody');
+const cardsWrap = document.getElementById('cardsWrap');
+const noResults = document.getElementById('noResultsBig');
+const backToTop = document.getElementById('backToTop');
+const additionalGroups = document.getElementById('additionalGroups');
+const toggleGroupsBtn = document.getElementById('toggleGroupsBtn');
+const groupsGrid = document.getElementById('groupsGrid');
+
+if (institute) {
+  document.body.classList.add('institute-page');
+  instSelect.value = institute;
+}
+
+function getStudentWord(count) {
+  const lastDigit = count % 10;
+  const lastTwoDigits = count % 100;
+  if (lastTwoDigits >= 11 && lastTwoDigits <= 19) return 'студентов';
+  if (lastDigit === 1) return 'студент';
+  if (lastDigit >= 2 && lastDigit <= 4) return 'студента';
+  return 'студентов';
+}
+
+function render(data) {
+  tableBody.replaceChildren();
+  cardsWrap.replaceChildren();
+
+  if (!data.length) {
+    noResults.style.display = 'block';
+    return;
+  }
+  noResults.style.display = 'none';
+
+  data.forEach(s => {
+    const tr = document.createElement('tr');
+    for (const value of [s.full_name, s.group, s.vk_link || '—', s.tg_link || '—']) {
+      tr.insertCell().textContent = value;
+    }
+    const placementLink = document.createElement('a');
+    placementLink.href = `/students/${s.id}/placement`;
+    placementLink.className = 'inline-grid gap-1 text-sm text-teal-700 underline';
+    for (const team of s.teams) {
+      const teamLabel = document.createElement('span');
+      teamLabel.textContent = `Блок ${team.block} · ${team.name || 'Без команды'}`;
+      placementLink.appendChild(teamLabel);
+    }
+    tr.insertCell().appendChild(placementLink);
+    tableBody.appendChild(tr);
+
+    const card = document.createElement('div');
+    card.className = 'mcard';
+    for (const [style, value] of [
+      ['font-medium', s.full_name],
+      ['text-sm text-gray-600', s.group],
+      ['text-sm mt-1', `VK: ${s.vk_link || '—'}`],
+      ['text-sm', `TG: ${s.tg_link || '—'}`],
+    ]) {
+      const line = document.createElement('div');
+      line.className = style;
+      line.textContent = value;
+      card.appendChild(line);
+    }
+    card.appendChild(placementLink.cloneNode(true));
+    cardsWrap.appendChild(card);
+  });
+}
+
+function applyFilters() {
+  const fio = fioInput.value.toLowerCase();
+  const tg = tgInput.value.toLowerCase();
+
+  render(DATA.filter(s =>
+    (!fio || s.full_name.toLowerCase().includes(fio)) &&
+    (!tg || (s.tg_link || '').toLowerCase().includes(tg))
+  ));
+}
+
+fioInput.addEventListener('input', applyFilters);
+tgInput.addEventListener('input', applyFilters);
+
+instSelect.addEventListener('change', () => {
+  const inst = instSelect.value;
+  window.location.href = inst === 'ALL'
+    ? '/students'
+    : `/students?institute=${encodeURIComponent(inst)}`;
+});
+
+window.addEventListener('scroll', () => {
+  backToTop.style.display = window.scrollY > 300 ? 'block' : 'none';
+});
+backToTop.addEventListener('click', () => {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+render(DATA);
+
+function splitDataForInstitute(labels, values, topCount = 10) {
+  if (labels.length <= 15) {
+    return { topLabels: labels, topValues: values, otherLabels: [], otherValues: [] };
+  }
+  
+  const items = labels.map((label, i) => ({
+    label, value: values[i], originalIndex: i
+  })).sort((a, b) => b.value - a.value);
+  
+  const topItems = items.slice(0, topCount);
+  const otherItems = items.slice(topCount);
+  const sortedTopItems = [...topItems].sort((a, b) => a.originalIndex - b.originalIndex);
+  
+  return {
+    topLabels: sortedTopItems.map(item => item.label),
+    topValues: sortedTopItems.map(item => item.value),
+    otherLabels: otherItems.map(item => item.label),
+    otherValues: otherItems.map(item => item.value)
+  };
+}
+
+function createAdditionalGroups(labels, values) {
+  groupsGrid.replaceChildren();
+  
+  if (labels.length === 0) {
+    additionalGroups.style.display = 'none';
+    return;
+  }
+  
+  additionalGroups.style.display = 'block';
+  
+  labels.forEach((label, i) => {
+    const count = values[i];
+    const groupItem = document.createElement('div');
+    groupItem.className = 'group-item';
+    const name = document.createElement('div');
+    name.className = 'group-name';
+    name.textContent = label;
+    const total = document.createElement('div');
+    total.className = 'group-count';
+    total.textContent = `${count} ${getStudentWord(count)}`;
+    groupItem.append(name, total);
+    groupsGrid.appendChild(groupItem);
+  });
+}
+
+let areGroupsVisible = false;
+toggleGroupsBtn.addEventListener('click', () => {
+  areGroupsVisible = !areGroupsVisible;
+  groupsGrid.classList.toggle('show', areGroupsVisible);
+  toggleGroupsBtn.textContent = areGroupsVisible ? 'Скрыть' : 'Показать все';
+});
+
+let chart;
+let lastChartUpdate = 0;
+const chartContainer = document.getElementById('chartContainer');
+const chartStatus = document.getElementById('chartStatus');
+const compactChart = window.matchMedia('(max-width: 767px)');
+
+async function loadChart() {
+  const url = institute
+    ? `/students/stats/teams?institute=${encodeURIComponent(institute)}`
+    : '/students/stats/teams';
+
+  let data;
+  try {
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      cache: 'no-cache'
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    data = await response.json();
+  } catch (error) {
+    console.error('Ошибка загрузки данных графика', error);
+    if (!chart) chartStatus.textContent = 'Не удалось загрузить диаграмму.';
+    return;
+  }
+
+  lastChartUpdate = Date.now();
+  if (!data.labels.length) {
+    chart?.destroy();
+    chart = null;
+    chartContainer.hidden = true;
+    chartStatus.hidden = false;
+    chartStatus.textContent = 'Студенты пока не распределены по командам.';
+    additionalGroups.style.display = 'none';
+    return;
+  }
+
+  const splitData = splitDataForInstitute(data.labels, data.values, compactChart.matches ? 8 : 10);
+  createChart(splitData.topLabels, splitData.topValues);
+  createAdditionalGroups(splitData.otherLabels, splitData.otherValues);
+}
+
+function createChart(labels, values) {
+  const description = labels.map((label, index) => (
+    `${label}, ${values[index]} ${getStudentWord(values[index])}`
+  )).join('. ');
+  if (typeof Chart === 'undefined') {
+    chartStatus.hidden = false;
+    chartStatus.textContent = description;
+    return;
+  }
+
+  chart?.destroy();
+  chartStatus.hidden = true;
+  chartContainer.hidden = false;
+  chartContainer.style.height = `${Math.max(220, labels.length * 36 + 44)}px`;
+
+  const canvas = document.getElementById('studentsChart');
+  canvas.setAttribute('aria-label', description);
+  chart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: 'rgba(59, 130, 246, 0.7)',
+        borderColor: 'rgb(59, 130, 246)',
+        borderWidth: 1,
+        borderRadius: 4,
+        maxBarThickness: 26
+      }]
+    },
+    plugins: [{
+      id: 'studentCounts',
+      afterDatasetsDraw(instance) {
+        const ctx = instance.ctx;
+        ctx.save();
+        ctx.fillStyle = '#1f2937';
+        ctx.font = '600 12px system-ui';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (const [index, bar] of instance.getDatasetMeta(0).data.entries()) {
+          ctx.fillText(values[index], bar.x + 7, bar.y);
+        }
+        ctx.restore();
+      }
+    }],
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: context => `${context.raw} ${getStudentWord(context.raw)}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          ticks: { precision: 0, callback: value => Number.isInteger(value) ? value : '' }
+        },
+        y: {
+          ticks: {
+            autoSkip: false,
+            callback(value) {
+              const label = this.getLabelForValue(value);
+              const limit = compactChart.matches ? 24 : 55;
+              if (label.length <= limit) return label;
+              const block = label.slice(label.lastIndexOf(' · Блок '));
+              return `${label.slice(0, limit - block.length - 1)}…${block}`;
+            }
+          }
+        }
+      },
+      layout: { padding: { right: 38 } }
+    }
+  });
+}
+
+loadChart();
+setInterval(loadChart, 2 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastChartUpdate > 30000) loadChart();
+});
+compactChart.addEventListener('change', () => loadChart());
+</script>
+
+{% endblock %}

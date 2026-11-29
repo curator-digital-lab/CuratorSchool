@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Админка{% endblock %}</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Alpine.js -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+  <!-- x-cloak -->
+  <style>[x-cloak]{display:none !important;}</style>
+
+  <!-- toggle all checkboxes helper -->
+  <script>
+    document.addEventListener('toggleall', e => {
+      const tbody = e.target.closest('table')?.querySelector('tbody');
+      if (!tbody) return;
+      tbody.querySelectorAll('input[type=checkbox]:not(:disabled)')
+           .forEach(cb => cb.checked = e.detail.target.checked);
+    });
+  </script>
+</head>
+
+<body class="bg-gray-50 text-gray-800 antialiased min-h-screen flex flex-col">
+
+{% set endpoint_name = request.scope.get('endpoint') %}
+{% if endpoint_name %}
+  {% set endpoint_name = endpoint_name.__name__ %}
+{% endif %}
+
+{% block header %}
+{% if endpoint_name != 'get_login' %}
+<header class="bg-white border-b sticky top-0 z-50">
+  <div class="max-w-6xl mx-auto p-4"
+       x-data="{navOpen:false}"
+       @keydown.window.escape="navOpen=false">
+
+    <div class="flex items-center gap-6">
+      <a href="{{ url_for('directions.list') }}"
+         class="text-xl font-semibold text-gray-900">
+        Школа кураторов 2026
+      </a>
+
+      <!-- Desktop nav -->
+      <nav class="hidden md:flex items-center gap-6">
+        <a href="{{ url_for('directions.list') }}"
+           class="pb-1 border-b-2 transition
+           {{ 'border-teal-600 text-teal-700'
+              if endpoint_name=='directions'
+              else 'border-transparent text-gray-700 hover:text-teal-700' }}">
+          Статистика
+        </a>
+
+        <a href="{{ url_for('students.list') }}"
+           class="pb-1 border-b-2 transition
+           {{ 'border-teal-600 text-teal-700'
+              if endpoint_name=='students'
+              else 'border-transparent text-gray-700 hover:text-teal-700' }}">
+          Студенты
+        </a>
+
+        <a href="{{ url_for('students_export.form') }}"
+           class="pb-1 border-b-2 transition
+           {{ 'border-teal-600 text-teal-700'
+              if endpoint_name and endpoint_name.startswith('students_export')
+              else 'border-transparent text-gray-700 hover:text-teal-700' }}">
+          Экспорт
+        </a>
+        <a href="{{ url_for('tools.view') }}"
+            class="pb-1 border-b-2 transition
+            {{ 'border-teal-600 text-teal-700' 
+                if endpoint_name == 'tools.view' 
+                else 'border-transparent text-gray-700 hover:text-teal-700' }}">
+            Инструменты организаторов школы
+        </a>
+      </nav>
+
+      <!-- Desktop logout -->
+      <form action="{{ url_for('auth.logout') }}" method="post" class="ml-auto hidden md:block">
+        {% if request.session.get('user_id') %}<a href="/account" class="mr-3 text-teal-700">Личный кабинет</a>{% endif %}
+        <input type="hidden" name="csrf" value="{{ request.session.get('csrf', '') }}">
+        <button type="submit"
+                class="p-2 rounded text-gray-500 hover:text-gray-700
+                       focus-visible:outline-none focus-visible:ring-2
+                       focus-visible:ring-teal-500 transition"
+                title="Выйти" aria-label="Выйти">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none"
+               viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2
+                     M13 7l5 5-5 5M8 12h10"/>
+          </svg>
+        </button>
+      </form>
+
+      <!-- Mobile burger -->
+      <button class="ml-auto md:hidden inline-flex items-center px-2 py-1
+                     border rounded border-gray-300 text-gray-700"
+              @click="navOpen=!navOpen"
+              :aria-expanded="navOpen.toString()"
+              aria-label="Открыть меню">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5"
+             fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <path stroke-linecap="round" stroke-linejoin="round"
+                d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Mobile nav -->
+    <div class="md:hidden border-t mt-3"
+         x-show="navOpen" x-cloak
+         x-transition:enter="transition ease-out duration-150"
+         x-transition:enter-start="opacity-0 -translate-y-1"
+         x-transition:enter-end="opacity-100 translate-y-0"
+         x-transition:leave="transition ease-in duration-100"
+         x-transition:leave-start="opacity-100 translate-y-0"
+         x-transition:leave-end="opacity-0 -translate-y-1">
+      <div class="py-3 space-y-2">
+        <a href="{{ url_for('directions.list') }}"
+           @click="navOpen=false"
+           class="block px-3 py-2 rounded
+           {{ 'bg-teal-50 text-teal-700'
+              if endpoint_name=='directions'
+              else 'hover:bg-gray-50 text-gray-700' }}">
+          Статистика
+        </a>
+
+        <a href="{{ url_for('students.list') }}"
+           @click="navOpen=false"
+           class="block px-3 py-2 rounded
+           {{ 'bg-teal-50 text-teal-700'
+              if endpoint_name=='students'
+              else 'hover:bg-gray-50 text-gray-700' }}">
+          Студенты
+        </a>
+
+        <a href="{{ url_for('students_export.form') }}"
+           @click="navOpen=false"
+           class="block px-3 py-2 rounded
+           {{ 'bg-teal-50 text-teal-700'
+              if endpoint_name and endpoint_name.startswith('students_export')
+              else 'hover:bg-gray-50 text-gray-700' }}">
+          Экспорт
+        </a>
+        <a href="{{ url_for('tools.view') }}"
+            class="pb-1 border-b-2 transition
+            {{ 'border-teal-600 text-teal-700' 
+                if endpoint_name == 'tools.view' 
+                else 'border-transparent text-gray-700 hover:text-teal-700' }}">
+            Инструменты организаторов школы
+        </a>
+
+
+        <form action="/logout" method="post" class="pt-2 px-3">
+          {% if request.session.get('user_id') %}<a href="/account" class="block px-3 py-2 text-teal-700">Личный кабинет</a>{% endif %}
+          <input type="hidden" name="csrf" value="{{ request.session.get('csrf', '') }}">
+          <button type="submit"
+                  class="w-full text-left px-3 py-2 rounded
+                         text-gray-600 hover:text-teal-700 hover:bg-gray-50">
+            Выйти
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</header>
+{% endif %}
+{% endblock %}
+
+<main class="max-w-6xl mx-auto p-4 w-full flex-grow">
+  {% block content %}{% endblock %}
+</main>
+
+{% block footer %}
+{% if endpoint_name != 'get_login' %}
+<footer class="bg-white border-t">
+  <div class="max-w-6xl mx-auto px-4 py-4
+              grid gap-3 sm:flex sm:items-center sm:justify-between
+              text-sm text-gray-500">
+    <div class="order-2 sm:order-1 text-center sm:text-left">
+      © {{ current_year }} Школа кураторов НИУ МГСУ • Админ-панель
+    </div>
+    <nav class="order-1 sm:order-2 flex flex-wrap justify-center sm:justify-end gap-4">
+      <a href="https://mgsu.ru/" target="_blank" rel="noopener noreferrer"
+         class="inline-flex items-center gap-1 hover:text-teal-700 hover:underline underline-offset-4">
+        Сайт МГСУ
+      </a>
+      <a href="https://t.me/CuratorSchoolAssistBot" target="_blank" rel="noopener noreferrer"
+         class="inline-flex items-center gap-1 hover:text-teal-700 hover:underline underline-offset-4">
+        Поддержка
+      </a>
+    </nav>
+  </div>
+</footer>
+{% endif %}
+{% endblock %}
+
+</body>
+</html>

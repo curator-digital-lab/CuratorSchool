@@ -1,0 +1,120 @@
+{% extends "layout.html" %}
+
+{% block title %}Студенты и контакты{% endblock %}
+
+{% block content %}
+<div x-data="studentTable()" x-init="init()" class="py-6">
+    
+    <div class="mb-8 text-center">
+        <h1 class="text-3xl font-bold text-gray-900">Студенты и контакты</h1>
+        <p class="text-gray-500 mt-2">Выберите институт для просмотра списка</p>
+    </div>
+
+    <div x-show="loading" class="text-center py-12">
+        <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-teal-600"></div>
+    </div>
+
+    <div x-show="!loading" x-cloak>
+        <div class="flex flex-wrap justify-center gap-3 mb-8 px-4">
+            <template x-for="inst in institutes" :key="inst">
+                <button 
+                    @click="activeTab = inst"
+                    :class="activeTab === inst ? 'bg-teal-600 text-white shadow-md transform scale-105' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'"
+                    class="px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ease-in-out"
+                    x-text="inst">
+                </button>
+            </template>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden mx-auto max-w-7xl">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th scope="col" class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">ФИО</th>
+                            <th scope="col" class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">ИКГ</th>
+                            <th scope="col" class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Telegram</th>
+                            <th scope="col" class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Почта</th>
+                            <th scope="col" class="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Выбранные дни</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        <template x-for="student in filteredStudents" :key="student.email + student.full_name">
+                            <tr class="hover:bg-gray-50 transition-colors">
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <div class="text-sm font-medium text-gray-900" x-text="student.full_name"></div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-50 text-blue-800" x-text="student.ikg"></span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                    <a :href="student.tg_link && student.tg_link.startsWith('http') ? student.tg_link : 'https://t.me/' + (student.tg_link || '').replace('@', '')"
+                                    target="_blank"
+                                    class="text-teal-600 hover:text-teal-900 hover:underline"
+                                    x-show="student.tg_link"
+                                    x-text="student.tg_link">
+                                    </a>
+                                    <span x-show="!student.tg_link" class="text-gray-400">-</span>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500" x-text="student.email"></td>
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                    <span 
+                                        :class="student.days === 'Ещё не выбраны' ? 'text-red-500 bg-red-50' : 'text-green-700 bg-green-50'"
+                                        class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-md" 
+                                        x-text="student.days">
+                                    </span>
+                                </td>
+                            </tr>
+                        </template>
+                        <tr x-show="filteredStudents.length === 0">
+                            <td colspan="5" class="px-6 py-10 text-center text-gray-500">
+                                В этом институте пока нет студентов
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-6 py-3 border-t border-gray-200 bg-gray-50 text-right">
+                <span class="text-sm text-gray-500">Всего студентов: <span x-text="filteredStudents.length" class="font-bold text-gray-900"></span></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function studentTable() {
+        return {
+            loading: true,
+            students: [],
+            institutes: [],
+            activeTab: '',
+            
+            async init() {
+                try {
+                    const response = await fetch('/api/emails/all');
+                    if (!response.ok) throw new Error('Network response was not ok');
+                    const data = await response.json();
+                    
+                    this.students = data;
+                    
+                    const uniqueInstitutes = [...new Set(data.map(s => s.institute))].sort();
+                    this.institutes = uniqueInstitutes;
+                    
+                    if (this.institutes.length > 0) {
+                        this.activeTab = this.institutes[0];
+                    }
+                } catch (error) {
+                    console.error('Ошибка:', error);
+                } finally {
+                    this.loading = false;
+                }
+            },
+            
+            get filteredStudents() {
+                if (!this.activeTab) return this.students;
+                return this.students.filter(s => s.institute === this.activeTab);
+            }
+        }
+    }
+</script>
+{% endblock %}

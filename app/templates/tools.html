@@ -1,0 +1,146 @@
+{% extends "layout.html" %}
+{% block title %}Инструменты организаторов школы{% endblock %}
+
+{% block content %}
+<div class="animate-fade-in">
+  <div class="text-center mb-12">
+    <h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-teal-600 to-teal-400 bg-clip-text text-transparent mb-6">
+      Инструменты организаторов
+    </h1>
+    <p class="text-xl text-gray-600 max-w-2xl mx-auto leading-relaxed">
+      Все необходимые инструменты для работы со студентами в одном месте
+    </p>
+  </div>
+
+  <p class="text-center mt-6"><a href="/academy/schedule" class="text-teal-700 underline">Команды, наставники и расписание</a></p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 max-w-6xl mx-auto">
+
+    <!-- Распределение по командам -->
+    <a href="{{ url_for('view_generator') }}" 
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border-2 border-gray-100 hover:border-teal-200 overflow-hidden">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-teal-600 transition-colors">
+          Распределение по командам
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Автоматическое формирование команд и групп для студентов
+        </p>
+      </div>
+    </a>
+
+    <!-- Дни первокурсников -->
+    <a href="{{ url_for('view_emails_list') }}" 
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border-2 border-gray-100 hover:border-teal-200 overflow-hidden">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-green-500 to-green-600 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M3 8l7.27 4.84A2 2 0 0110.73 11H3v2h7.27"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-teal-600 transition-colors">
+          Дни первокурсников на школу
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Посмотреть выбранные дни участия студентов
+        </p>
+      </div>
+    </a>
+
+    <!-- Мониторинг наставников 1 блока -->
+    <a href="{{ url_for('mentors_monitoring') }}"
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border border-gray-100">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M17 20h5V4H2v16h5"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-blue-600 transition-colors">
+          Мониторинг наставников 1 блока
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Пары наставников первого блока
+        </p>
+      </div>
+    </a>
+
+    <!-- Рейтинг перваков -->
+    <a href="{{ url_for('rating_pervakov') }}"
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border-2 border-gray-100 hover:border-yellow-200 overflow-hidden">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-yellow-400 to-yellow-500 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-yellow-500 transition-colors">
+          Рейтинг перваков
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Рейтинг и результаты первокурсников
+        </p>
+      </div>
+    </a>
+
+    <!-- WB кураторов -->
+    <a href="{{ url_for('wb_curator') }}"
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border-2 border-gray-100 hover:border-purple-200 overflow-hidden">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-purple-500 to-purple-600 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-purple-600 transition-colors">
+          WB кураторов
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Воркбуки и материалы кураторов
+        </p>
+      </div>
+    </a>
+    <a href="{{ url_for('mentors_monitoring_block2') }}"
+       class="group relative bg-white rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500 border border-gray-100">
+      <div class="p-8 text-center">
+        <div class="w-20 h-20 bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl mx-auto mb-6 shadow-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M17 20h5V4H2v16h5"/>
+          </svg>
+        </div>
+        <h3 class="text-2xl font-bold text-gray-900 mb-3 group-hover:text-blue-600 transition-colors">
+          Мониторинг наставников 2 блока
+        </h3>
+        <p class="text-gray-600 mb-6 leading-relaxed">
+          Пары наставников второго блока
+        </p>
+      </div>
+    </a>
+
+
+
+  </div>
+</div>
+
+<style>
+.animate-fade-in {
+  animation: fadeIn 0.8s ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+</style>
+
+{% endblock %}

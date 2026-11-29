@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Школа кураторов НИУ МГСУ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #16312f; background: #f0f6f5; }
+    header, main { max-width: 58rem; margin: auto; padding: 1.2rem; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; }
+    main { margin-bottom: 3rem; }
+    main.narrow { max-width: 31rem; }
+    h1, h2, h3 { line-height: 1.2; margin-top: 0; }
+    h1 { font-size: clamp(1.55rem, 4vw, 2.2rem); }
+    h2 { font-size: 1.2rem; }
+    a { color: #07665e; }
+    .card { padding: 1.4rem; border: 1px solid #d8e6e3; border-radius: .8rem; background: #fff; margin-bottom: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+    .fields, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+    .stack { display: grid; justify-items: stretch; gap: .75rem; }
+    .stack[hidden] { display: none; }
+    label { display: grid; gap: .25rem; }
+    label.checkbox { display: flex; align-items: center; gap: .5rem; }
+    input, select, button, .button { font: inherit; padding: .55rem .7rem; border: 1px solid #9eb8b4; border-radius: .4rem; }
+    input, select { max-width: 100%; min-width: 0; background: #fff; color: inherit; }
+    button, .button { display: inline-block; background: #08675e; color: #fff; border-color: #08675e; cursor: pointer; text-decoration: none; }
+    button.secondary { background: #fff; color: #08675e; }
+    :focus-visible { outline: 3px solid #347dcb; outline-offset: 3px; }
+    .muted { color: #4e6763; }
+    .profile-name { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    .profile-email { margin: .25rem 0 0; overflow-wrap: anywhere; }
+    .profile-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .85rem; margin: 1rem 0 0; }
+    .profile-details dt { color: #4e6763; font-size: .875rem; }
+    .profile-details dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+    .notice { background: #e0f1eb; border-radius: .4rem; padding: .7rem; }
+    .error { background: #fdecea; color: #8a251b; border-radius: .4rem; padding: .7rem; }
+    .lessons { list-style: none; padding: 0; margin: 0; }
+    .lessons li { padding: .7rem 0; border-top: 1px solid #d8e6e3; }
+    .lessons li p { margin: .25rem 0; }
+    input.points { width: 7rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { border-bottom: 1px solid #d8e6e3; padding: .5rem; }
+    summary { cursor: pointer; }
+  </style>
+</head>
+<body>
+{% macro stamp() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro log_out() %}
+  <form method="post" action="/logout">{{ stamp() }}<button class="secondary">Выйти</button></form>
+{% endmacro %}
+{% macro telegram_action(purpose, caption) %}
+  <form method="post" action="/account/telegram/start">{{ stamp() }}
+    <input type="hidden" name="purpose" value="{{ purpose }}"><button class="secondary">{{ caption }}</button>
+  </form>
+{% endmacro %}
+<header>
+  <strong>Школа кураторов НИУ МГСУ</strong>
+  {% if page in ['cabinet', 'attendance', 'ranking', 'test'] %}<a href="/account">Личный кабинет</a>{% endif %}
+  {% if page == 'schedule' %}<a href="/directions">Панель организатора</a>{% endif %}
+  {% if page in ['cabinet', 'pending', 'schedule'] %}{{ log_out() }}{% endif %}
+</header>
+<main class="{{ 'narrow' if page in ['login', 'register', 'pending', 'verify', 'verify_done', 'forgot', 'reset', 'telegram'] else '' }}">
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if page == 'login' %}
+    <section class="card">
+      <h1>Вход</h1>
+      <form class="stack" method="post" action="/login">{{ stamp() }}
+        <label>Почта <input name="email" type="email" autocomplete="username" maxlength="255" required></label>
+        <label>Пароль <input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <button>Войти</button>
+        <div class="actions"><a href="/register">Регистрация</a><a href="/account/password/forgot">Забыли пароль?</a></div>
+      </form>
+      {% if telegram_available %}
+        <div style="margin-top:1rem">{{ telegram_action('login', 'Войти через Telegram') }}</div>
+      {% endif %}
+    </section>
+    <details class="card"><summary>Вход организатора по токену</summary>
+      <form class="stack" method="post" action="/login">{{ stamp() }}
+        <label>Токен <input name="token" type="password" autocomplete="off" required></label>
+        <button>Войти по токену</button>
+      </form>
+    </details>
+  {% elif page == 'register' %}
+    <section class="card">
+      <h1>Регистрация ученика</h1>
+      <form class="stack" method="post" action="/register">{{ stamp() }}
+        <label>Фамилия и имя <input name="full_name" autocomplete="name" maxlength="255" required></label>
+        <label>Почта <input name="email" type="email" autocomplete="email" maxlength="255" required></label>
+        <label>Пароль <input name="password" type="password" autocomplete="new-password" minlength="{{ password_min_length }}" maxlength="256" required></label>
+        <small class="muted">От {{ password_min_length }} символов</small>
+        <button>Зарегистрироваться</button>
+        <a href="/login">Вернуться ко входу</a>
+      </form>
+    </section>
+  {% elif page == 'pending' %}
+    <section class="card">
+      <h1>Подтвердите почту</h1>
+      <p>Откройте письмо для <strong>{{ email }}</strong> и нажмите «Подтвердить почту».</p>
+      <form method="post" action="/account/verification/resend">{{ stamp() }}
+        <button class="secondary">Отправить письмо повторно</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Исправить адрес</h2>
+      <form class="stack" method="post" action="/account/verification/email">{{ stamp() }}
+        <label>Новая почта <input name="email" type="email" autocomplete="email" maxlength="255" required></label>
+        <button>Сохранить и отправить письмо</button>
+      </form>
+    </section>
+  {% elif page == 'verify_done' %}
+    <section class="card">
+      <h1>Почта подтверждена</h1>
+      <p>Теперь можно войти в учётную запись.</p>
+      <a class="button" href="/login">Перейти ко входу</a>
+    </section>
+  {% elif page == 'verify' or page == 'reset' %}
+    <section class="card">
+      <h1>{{ 'Подтверждение почты' if page == 'verify' else 'Новый пароль' }}</h1>
+      {% if page == 'reset' %}
+        <p id="reset-link-status" class="muted" role="status">Проверяем ссылку…</p>
+      {% endif %}
+      <form id="link-form" class="stack" method="post"
+            action="{{ '/account/verify' if page == 'verify' else '/account/password/reset' }}"
+            {% if page == 'reset' %}hidden{% endif %}>
+        {{ stamp() }}<input type="hidden" name="token" id="link-token" value="{{ link_token|default('') }}">
+        {% if page == 'verify' %}
+          <button id="link-submit">Подтвердить почту</button>
+          <a href="/account/pending">К подтверждению почты</a>
+          <p class="error" id="missing-token" hidden>Откройте ссылку из письма для подтверждения почты.</p>
+        {% else %}
+          <label>Новый пароль <input name="password" type="password" autocomplete="new-password" minlength="{{ password_min_length }}" maxlength="256" required></label>
+          <small class="muted">От {{ password_min_length }} символов</small>
+          <button>Сохранить пароль</button>
+        {% endif %}
+      </form>
+      {% if page == 'reset' %}<p><a href="/account/password/forgot">Запросить новую ссылку</a></p>{% endif %}
+      <noscript>Откройте ссылку в браузере с включённым JavaScript.</noscript>
+    </section>
+    <script>
+      const token = document.getElementById('link-token');
+      if (/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+        token.value = location.hash.slice(1);
+      }
+      {% if page == 'reset' %}
+      async function showResetForm() {
+        const form = document.getElementById('link-form');
+        const status = document.getElementById('reset-link-status');
+        if (!token.value) {
+          status.textContent = 'Откройте ссылку из письма или запросите новую.';
+          return;
+        }
+        const body = new URLSearchParams({csrf: form.elements.namedItem('csrf').value, token: token.value});
+        try {
+          const response = await fetch('/account/password/reset/check', {method: 'POST', body});
+          if (response.status === 400) {
+            status.textContent = (await response.json()).detail;
+            return;
+          }
+          if (!response.ok) throw new Error('Проверка ссылки недоступна');
+          status.hidden = true;
+          form.hidden = false;
+        } catch {
+          status.textContent = 'Не удалось проверить ссылку. Обновите страницу или запросите новую.';
+        }
+      }
+      showResetForm();
+      {% else %}
+      if (!token.value) {
+        document.getElementById('link-submit').disabled = true;
+        document.getElementById('missing-token').hidden = false;
+      }
+      {% endif %}
+    </script>
+  {% elif page == 'forgot' %}
+    <section class="card">
+      <h1>Восстановление пароля</h1>
+      <form class="stack" method="post" action="/account/password/forgot">{{ stamp() }}
+        <label>Подтверждённая почта <input name="email" type="email" autocomplete="email" maxlength="255" required></label>
+        <button>Отправить ссылку</button>
+        <a href="/login">Вернуться ко входу</a>
+      </form>
+    </section>
+    {% if telegram_available %}
+      <section class="card"><h2>Привязанный Telegram</h2>{{ telegram_action('reset', 'Восстановить через Telegram') }}</section>
+    {% endif %}
+  {% elif page == 'telegram' %}
+    <section class="card">
+      <h1>Подтверждение через Telegram</h1>
+      <p>Действие — {{ purpose }}. Откройте бота, нажмите «Запустить» и введите полученный код на этой странице.</p>
+      <p><a class="button" href="{{ bot_link }}" target="_blank" rel="noopener noreferrer">Открыть бота</a></p>
+      <form class="stack" method="post" action="/account/telegram/complete">{{ stamp() }}
+        <label>Код из Telegram <input name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required></label>
+        <button>Подтвердить</button>
+      </form>
+    </section>
+  {% elif page == 'cabinet' %}
+    <h1>Личный кабинет</h1>
+    {% if profile or mentor_name %}
+      <section class="card" aria-label="{{ 'Профиль ученика' if profile else 'Профиль наставника' }}">
+        <p class="profile-name">{{ profile.full_name if profile else mentor_name }}</p>
+        <p class="muted profile-email">{{ user.email }}</p>
+        {% if profile %}
+          <dl class="profile-details">
+            <div><dt>Институт</dt><dd>{{ profile.institute or 'Не указан' }}</dd></div>
+            {% if profile.study_course is not none %}
+              <div><dt>Курс</dt><dd>{{ profile.study_course }}</dd></div>
+            {% endif %}
+            {% if profile.study_group %}
+              <div><dt>Учебная группа</dt><dd>{{ profile.study_group }}</dd></div>
+            {% endif %}
+            {% for block in blocks %}
+              <div><dt>Команда в блоке {{ block }}</dt><dd>{{ teams.get(block, 'Не назначена') }}</dd></div>
+            {% endfor %}
+          </dl>
+        {% endif %}
+      </section>
+    {% else %}
+      <p class="muted">{{ user.email }}</p>
+    {% endif %}
+    {% if progress %}
+      <section class="card">
+        <h2>Серия занятий</h2>
+        <p>Текущая длина — <strong>{{ progress.streak.length }}</strong>. Осталось восстановлений — <strong>{{ progress.streak.restorations_left }}</strong>.</p>
+        <div class="actions">
+          <a href="/streak/ranking">Рейтинг по сериям</a>
+          {% if progress.streak.restorations_left and progress.streak.restorable_lesson_id %}
+            <form method="post" action="/account/streak/restore/{{ progress.streak.restorable_lesson_id }}">
+              {{ stamp() }}<button>Восстановить последний пропущенный шаг</button>
+            </form>
+          {% endif %}
+        </div>
+      </section>
+      <div class="grid">
+        {% for block, lessons in progress.lessons|groupby('block_id') %}
+          <section class="card">
+            <h2>Блок {{ block }}</h2>
+            <ul class="lessons">
+              {% for lesson in lessons %}
+                <li><strong>{{ lesson.title }}</strong>
+                  <p class="muted">{{ {'pending': 'Ожидается', 'missed': 'Шаг пропущен', 'completed': 'Шаг выполнен', 'restored': 'Шаг восстановлен'}[lesson.state] }}</p>
+                  {% if lesson.test_available %}<a href="/account/lessons/{{ lesson.id }}/test">Домашний тест</a>{% endif %}
+                  {% if lesson.test_due_at %}<p class="muted">Срок сдачи — {{ lesson.test_due_at.astimezone(school_tz).strftime('%d.%m.%Y %H:%M') }} (МСК)</p>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% else %}
+          <p class="muted">Занятия появятся после распределения в группу.</p>
+        {% endfor %}
+      </div>
+    {% elif user.role == 'mentor' %}
+      <p><a class="button" href="/account/attendance">Посещаемость моих групп</a></p>
+    {% elif is_staff %}
+      <p class="actions"><a href="/directions">Панель организатора</a><a href="/academy/schedule">Расписание и сроки тестов</a></p>
+    {% endif %}
+    <section class="card">
+      <h2>Telegram</h2>
+      {% if user.telegram_id is not none %}
+        <p>Telegram привязан.</p>
+        <form class="fields" method="post" action="/account/telegram/unlink">{{ stamp() }}
+          <label>Текущий пароль <input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="secondary">Отвязать Telegram</button>
+        </form>
+      {% elif telegram_available %}
+        {{ telegram_action('link', 'Привязать Telegram') }}
+      {% else %}
+        <p class="muted">Привязка Telegram пока недоступна.</p>
+      {% endif %}
+    </section>
+  {% elif page == 'ranking' %}
+    <section class="card">
+      <h1>Рейтинг по сериям</h1>
+      <table>
+        <thead><tr><th scope="col">Место</th><th scope="col">Ученик</th><th scope="col">Длина серии</th></tr></thead>
+        <tbody>{% for row in rows %}
+          <tr><td>{{ row.rank }}</td><td>{{ row.full_name }}</td><td>{{ row.streak_length }}</td></tr>
+        {% else %}<tr><td colspan="3">Рейтинг ещё пуст.</td></tr>{% endfor %}</tbody>
+      </table>
+    </section>
+  {% elif page == 'test' %}
+    <section class="card">
+      <h1>Домашний тест</h1>
+      <h2>{{ title }}</h2>
+      {% if submitted %}<p class="notice">Тест уже отправлен.</p>
+      {% else %}
+        <form class="stack" method="post" action="/account/lessons/{{ lesson_id }}/test">{{ stamp() }}
+          {% for question in questions %}
+            <label>{{ question.text }}
+              {% if question.options %}
+                <select name="answer_{{ question.id }}" required><option value="">Выберите ответ</option>
+                  {% for value, label in question.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select>
+              {% else %}<input name="answer_{{ question.id }}" maxlength="4000" required>{% endif %}
+            </label>
+          {% endfor %}
+          <button>Отправить тест</button>
+        </form>
+      {% endif %}
+    </section>
+  {% elif page in ['attendance', 'schedule'] %}
+    <h1>{{ 'Посещаемость' if page == 'attendance' else 'Команды и расписание' }}</h1>
+    {% if groups %}
+      <form class="card fields" method="get"{% if page == 'attendance' %} id="attendance-group-form"{% endif %}>
+        <label>Группа
+          <select name="group_id">
+            {% for item in groups %}<option value="{{ item.id }}" {{ 'selected' if group and item.id == group.id }}>{{ item.name }} · Блок {{ item.block_id }}</option>{% endfor %}
+          </select>
+        </label>
+        {% if page == 'attendance' %}
+          <noscript><button class="secondary">Открыть группу</button></noscript>
+        {% else %}
+          <button class="secondary">Открыть группу</button>
+        {% endif %}
+      </form>
+      {% if page == 'attendance' %}
+        <script>
+          const groupForm = document.getElementById('attendance-group-form');
+          groupForm.elements.namedItem('group_id').addEventListener('change', () => {
+            groupForm.requestSubmit();
+          });
+        </script>
+      {% endif %}
+    {% else %}<p>{{ 'У вас пока нет назначенных групп.' if page == 'attendance' else 'Учебных групп пока нет.' }}</p>{% endif %}
+    {% if page == 'attendance' and group %}
+      {% if lessons %}
+        <form class="card fields" method="get">
+          <input type="hidden" name="group_id" value="{{ group.id }}">
+          <label>Занятие
+            <select name="lesson_id">
+              {% for lesson, lesson_schedule in lessons %}
+                <option value="{{ lesson.id }}" {{ 'selected' if selected.Lesson.id == lesson.id }}>
+                  {{ lesson.title }}{% if not lesson_schedule %} · без расписания{% endif %}
+                </option>
+              {% endfor %}
+            </select>
+          </label>
+          <button class="secondary">Открыть занятие</button>
+        </form>
+      {% endif %}
+      <section class="card">
+        <h2>{{ selected.Lesson.title if selected else 'Ученики команды' }}</h2>
+        {% if can_mark %}
+          <p class="muted">0 — отсутствовал. Положительное число — присутствовал.</p>
+        {% elif selected and not schedule %}
+          <p class="muted">Организатору нужно задать время занятия. Баллы можно будет выставить после занятия.</p>
+        {% elif schedule %}
+          <p class="muted">Баллы можно выставить после окончания занятия.</p>
+        {% else %}
+          <p class="muted">В этом блоке пока нет занятий.</p>
+        {% endif %}
+        <ul class="lessons">
+          {% for student in students %}
+            <li>
+              {% if can_mark %}
+                <form class="fields" method="post" action="/account/attendance">{{ stamp() }}
+                  <input type="hidden" name="group_id" value="{{ group.id }}">
+                  <input type="hidden" name="lesson_id" value="{{ selected.Lesson.id }}">
+                  <input type="hidden" name="student_id" value="{{ student.id }}">
+                  <label>{{ student.name }}
+                    <input class="points" name="points" aria-label="Баллы ученика {{ student.name }}" type="number" min="0" max="2147483647" step="1" value="{{ student.points if student.points is not none else '' }}" required>
+                  </label>
+                  <button class="secondary">Сохранить</button>
+                </form>
+              {% else %}{{ student.name }}{% endif %}
+            </li>
+          {% else %}<li>В группе пока нет учеников.</li>{% endfor %}
+        </ul>
+      </section>
+    {% elif page == 'schedule' and group %}
+      <section class="card">
+        <h2>Наставники команды</h2>
+        {% if mentor_settings_saved %}<p class="notice" role="status">Назначение наставников сохранено.</p>{% endif %}
+        {% if mentors %}
+          <form class="stack" method="post" action="/academy/schedule/mentors">{{ stamp() }}
+            <input type="hidden" name="group_id" value="{{ group.id }}">
+            {% for mentor in mentors %}
+              <label class="checkbox">
+                <input type="checkbox" name="mentor_ids" value="{{ mentor.user_id }}" {% if mentor.user_id in assigned_mentors %}checked{% endif %}>
+                {{ mentor.full_name }}
+              </label>
+            {% endfor %}
+            <div><button>Сохранить наставников</button></div>
+          </form>
+        {% else %}<p class="muted">Действующих наставников пока нет.</p>{% endif %}
+      </section>
+      <p class="muted">Все даты и время указаны по Москве.</p>
+      {% for lesson, schedule in schedules %}
+        <section class="card">
+          <h2>{{ lesson.title }}</h2>
+          <form class="fields" method="post" action="/academy/schedule">{{ stamp() }}
+            <input type="hidden" name="group_id" value="{{ group.id }}">
+            <input type="hidden" name="lesson_id" value="{{ lesson.id }}">
+            <label>Окончание занятия
+              <input type="datetime-local" name="ends_at" value="{{ schedule.ends_at.astimezone(school_tz).strftime('%Y-%m-%dT%H:%M') if schedule else '' }}" required>
+            </label>
+            <label>Срок сдачи теста
+              <input type="datetime-local" name="homework_due_at" value="{{ schedule.homework_due_at.astimezone(school_tz).strftime('%Y-%m-%dT%H:%M') if schedule else '' }}" required>
+            </label>
+            <button>Сохранить</button>
+          </form>
+        </section>
+      {% else %}<p>В этом блоке пока нет занятий.</p>{% endfor %}
+    {% endif %}
+  {% endif %}
+</main>
+</body>
+</html>

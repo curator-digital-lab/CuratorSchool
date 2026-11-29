@@ -1,0 +1,474 @@
+{% extends "layout.html" %}
+
+{% block title %}Генератор команд | Школа кураторов{% endblock %}
+
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+
+<div class="max-w-7xl mx-auto py-6" x-data="teamGenerator()">
+    
+    <div class="mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">Генератор команд</h1>
+        <p class="text-gray-500 text-sm mt-1">Автоматическое распределение с возможностью ручной корректировки</p>
+    </div>
+
+    <div class="border-b border-gray-200 mb-6">
+        <nav class="-mb-px flex space-x-8">
+            <button @click="activeTab = 'block1'"
+                :class="activeTab === 'block1' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+                class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm">
+                Блок 1 (Смешанные команды)
+            </button>
+            <button @click="activeTab = 'block2'"
+                :class="activeTab === 'block2' ? 'border-teal-500 text-teal-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+                class="whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm">
+                Блок 2 (Институтские команды)
+            </button>
+        </nav>
+    </div>
+
+    <!-- БЛОК 1 -->
+    <div x-show="activeTab === 'block1'" x-cloak>
+        
+        <!-- Загрузка для Блока 1 -->
+        <div x-show="!block1.result" class="bg-white rounded-xl shadow-sm border border-gray-200 p-8 max-w-3xl mx-auto">
+            <h2 class="text-lg font-semibold text-gray-900 mb-6">Загрузка данных для Блока 1</h2>
+            
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-700">Наставники (.xlsx)</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer relative group">
+                        <input type="file" @change="handleFile($event, 'block1', 'mentors')" accept=".xlsx" 
+                               class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <svg class="w-10 h-10 mx-auto text-gray-400 group-hover:text-blue-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                        <div class="text-sm text-gray-600" x-text="block1.files.mentors ? block1.files.mentors.name : 'Выберите файл'"></div>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-700">Студенты (.xlsx)</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-500 hover:bg-blue-50 transition cursor-pointer relative group">
+                        <input type="file" @change="handleFile($event, 'block1', 'students')" accept=".xlsx"
+                               class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <svg class="w-10 h-10 mx-auto text-gray-400 group-hover:text-blue-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                        <div class="text-sm text-gray-600" x-text="block1.files.students ? block1.files.students.name : 'Выберите файл'"></div>
+                    </div>
+                </div>
+            </div>
+
+            <button @click="generate('block1')" 
+                    :disabled="!block1.files.students || !block1.files.mentors || block1.loading"
+                    class="w-full mt-8 bg-gray-900 text-white py-3 rounded-lg font-medium hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition">
+                <span x-text="block1.loading ? 'Генерация...' : 'Сформировать команды'"></span>
+            </button>
+
+            <div x-show="block1.error" class="mt-4 p-4 bg-red-50 text-red-700 rounded-lg text-sm" x-text="block1.error" x-cloak></div>
+        </div>
+
+        <!-- Результаты Блока 1 -->
+        <div x-show="block1.result" x-cloak>
+            
+            <!-- Статистика -->
+            <div class="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+                <div class="flex justify-between items-start mb-4">
+                    <h3 class="text-lg font-semibold text-gray-900">Статистика распределения</h3>
+                    <div class="flex gap-2 items-center">
+                        <select x-model="block1.exportDay" class="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="all">Все дни</option>
+                            <template x-for="day in Object.keys(block1.result || {})" :key="day">
+                                <option :value="day" x-text="day"></option>
+                            </template>
+                        </select>
+                        <button @click="exportWord('block1')" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition flex items-center gap-2">
+                            <span>Скачать Word</span>
+                        </button>
+                        <button @click="resetBlock('block1')" class="px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg hover:bg-red-50 text-sm font-medium transition">
+                            Сбросить
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                    <div class="bg-gray-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-gray-900" x-text="block1.stats.total_teams || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Команд</div>
+                    </div>
+                    <div class="bg-blue-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-blue-600" x-text="block1.stats.assigned_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Студентов в командах</div>
+                    </div>
+                    <div class="bg-green-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-green-600" x-text="block1.stats.total_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Всего студентов</div>
+                    </div>
+                    <div class="bg-purple-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-purple-600" x-text="block1.stats.total_mentors || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Наставников</div>
+                    </div>
+                    <div class="rounded-lg p-4 text-center" :class="block1.stats.unassigned_students > 0 ? 'bg-red-50' : 'bg-green-50'">
+                        <div class="text-2xl font-bold" :class="block1.stats.unassigned_students > 0 ? 'text-red-600' : 'text-green-600'" x-text="block1.stats.unassigned_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Не распределено</div>
+                    </div>
+                </div>
+
+                <!-- Нераспределённые студенты -->
+                <div x-show="block1.unassigned && block1.unassigned.students && block1.unassigned.students.length > 0" class="mt-4 p-4 bg-red-50 rounded-lg" x-cloak>
+                    <div class="text-sm font-medium text-red-800 mb-2">Нераспределённые студенты:</div>
+                    <div class="flex flex-wrap gap-2">
+                        <template x-for="s in block1.unassigned.students" :key="s.full_name">
+                            <span class="text-xs bg-white border border-red-200 text-red-700 px-2 py-1 rounded">
+                                <span x-text="s.full_name"></span>
+                                <span class="text-red-400" x-text="'(' + s.institute + ')'"></span>
+                            </span>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Команды по дням -->
+            <template x-for="(teams, day) in block1.result" :key="'b1-'+day">
+                <div class="mb-8">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4 sticky top-16 bg-gray-50 py-2 z-10 flex items-center gap-2">
+                        <span x-text="day"></span>
+                        <span class="text-sm font-normal text-gray-500" x-text="'(' + teams.length + ' команд)'"></span>
+                    </h3>
+                    
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4" :id="'block1-' + day">
+                        <template x-for="(team, idx) in teams" :key="'b1-'+day+'-'+idx">
+                            <div class="bg-white border border-gray-200 rounded-lg shadow-sm flex flex-col">
+                                <div class="p-3 border-b border-gray-100 flex justify-between items-start bg-gray-50 rounded-t-lg">
+                                    <div>
+                                        <div class="font-bold text-gray-800 text-sm" x-text="'Команда ' + (idx + 1)"></div>
+                                        <div class="text-xs text-gray-500 mt-0.5" x-text="Array.isArray(team.institute) ? team.institute.join(', ') : team.institute"></div>
+                                    </div>
+                                    <span class="text-xs font-mono px-2 py-1 rounded border"
+                                          :class="team.students.length >= 12 ? 'bg-red-50 border-red-200 text-red-600' : 'bg-white border-gray-200 text-gray-600'"
+                                          x-text="team.students.length + '/12'"></span>
+                                </div>
+                                
+                                <div class="px-3 py-2 border-b border-gray-100">
+                                    <div class="text-[10px] uppercase text-gray-400 font-bold mb-1">Наставники</div>
+                                    <div class="flex flex-wrap gap-1">
+                                        <template x-for="m in team.mentors">
+                                            <span class="text-xs bg-purple-50 border border-purple-100 text-purple-700 px-2 py-0.5 rounded" x-text="m.full_name + ' (' + m.institute + ')'"></span>
+                                        </template>
+                                    </div>
+                                </div>
+
+                                <div class="flex-grow p-2 bg-gray-50/50">
+                                    <div class="text-[10px] uppercase text-gray-400 font-bold px-1 mb-1">Студенты</div>
+                                    <ul class="sortable-list-b1 space-y-1 min-h-[40px]" :data-day="day" :data-team-id="idx">
+                                        <template x-for="s in team.students" :key="s.full_name">
+                                            <li class="bg-white border border-gray-200 p-2 rounded text-sm cursor-grab active:cursor-grabbing hover:border-blue-300 transition flex justify-between"
+                                                :data-name="s.full_name" :data-institute="s.institute">
+                                                <span class="text-gray-700" x-text="s.full_name"></span>
+                                                <span class="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded" x-text="s.institute"></span>
+                                            </li>
+                                        </template>
+                                    </ul>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <!-- БЛОК 2 -->
+    <div x-show="activeTab === 'block2'" x-cloak>
+        
+        <!-- Загрузка для Блока 2 -->
+        <div x-show="!block2.result" class="bg-white rounded-xl shadow-sm border border-gray-200 p-8 max-w-3xl mx-auto">
+            <h2 class="text-lg font-semibold text-gray-900 mb-6">Загрузка данных для Блока 2</h2>
+            
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-700">Наставники (.xlsx)</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-teal-500 hover:bg-teal-50 transition cursor-pointer relative group">
+                        <input type="file" @change="handleFile($event, 'block2', 'mentors')" accept=".xlsx" 
+                               class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <svg class="w-10 h-10 mx-auto text-gray-400 group-hover:text-teal-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                        <div class="text-sm text-gray-600" x-text="block2.files.mentors ? block2.files.mentors.name : 'Выберите файл'"></div>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <label class="block text-sm font-medium text-gray-700">Студенты (.xlsx)</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-teal-500 hover:bg-teal-50 transition cursor-pointer relative group">
+                        <input type="file" @change="handleFile($event, 'block2', 'students')" accept=".xlsx"
+                               class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <svg class="w-10 h-10 mx-auto text-gray-400 group-hover:text-teal-500 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                        <div class="text-sm text-gray-600" x-text="block2.files.students ? block2.files.students.name : 'Выберите файл'"></div>
+                    </div>
+                </div>
+            </div>
+
+            <button @click="generate('block2')" 
+                    :disabled="!block2.files.students || !block2.files.mentors || block2.loading"
+                    class="w-full mt-8 bg-gray-900 text-white py-3 rounded-lg font-medium hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition">
+                <span x-text="block2.loading ? 'Генерация...' : 'Сформировать команды'"></span>
+            </button>
+
+            <div x-show="block2.error" class="mt-4 p-4 bg-red-50 text-red-700 rounded-lg text-sm" x-text="block2.error" x-cloak></div>
+        </div>
+
+        <!-- Результаты Блока 2 -->
+        <div x-show="block2.result" x-cloak>
+            
+            <div class="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+                <div class="flex justify-between items-start mb-4">
+                    <h3 class="text-lg font-semibold text-gray-900">Статистика распределения</h3>
+                    <div class="flex gap-2 items-center">
+                        <select x-model="block2.exportDay" class="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            <option value="all">Все дни</option>
+                            <template x-for="day in Object.keys(block2.result || {})" :key="day">
+                                <option :value="day" x-text="day"></option>
+                            </template>
+                        </select>
+                        <button @click="exportWord('block2')" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition flex items-center gap-2">
+                            <span>Скачать Word</span>
+                        </button>
+                        <button @click="resetBlock('block2')" class="px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg hover:bg-red-50 text-sm font-medium transition">
+                            Сбросить
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                    <div class="bg-gray-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-gray-900" x-text="block2.stats.total_teams || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Команд</div>
+                    </div>
+                    <div class="bg-teal-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-teal-600" x-text="block2.stats.assigned_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Студентов в командах</div>
+                    </div>
+                    <div class="bg-green-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-green-600" x-text="block2.stats.total_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Всего студентов</div>
+                    </div>
+                    <div class="bg-purple-50 rounded-lg p-4 text-center">
+                        <div class="text-2xl font-bold text-purple-600" x-text="block2.stats.total_mentors || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Наставников</div>
+                    </div>
+                    <div class="rounded-lg p-4 text-center" :class="block2.stats.unassigned_students > 0 ? 'bg-red-50' : 'bg-green-50'">
+                        <div class="text-2xl font-bold" :class="block2.stats.unassigned_students > 0 ? 'text-red-600' : 'text-green-600'" x-text="block2.stats.unassigned_students || 0"></div>
+                        <div class="text-xs text-gray-500 mt-1">Не распределено</div>
+                    </div>
+                </div>
+
+                <div x-show="block2.unassigned && block2.unassigned.students && block2.unassigned.students.length > 0" class="mt-4 p-4 bg-red-50 rounded-lg" x-cloak>
+                    <div class="text-sm font-medium text-red-800 mb-2">Нераспределённые студенты:</div>
+                    <div class="flex flex-wrap gap-2">
+                        <template x-for="s in block2.unassigned.students" :key="s.full_name">
+                            <span class="text-xs bg-white border border-red-200 text-red-700 px-2 py-1 rounded">
+                                <span x-text="s.full_name"></span>
+                                <span class="text-red-400" x-text="'(' + s.institute + ')'"></span>
+                            </span>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <template x-for="(teams, day) in block2.result" :key="'b2-'+day">
+                <div class="mb-8">
+                    <h3 class="text-lg font-bold text-gray-900 mb-4 sticky top-16 bg-gray-50 py-2 z-10 flex items-center gap-2">
+                        <span x-text="day"></span>
+                        <span class="text-sm font-normal text-gray-500" x-text="'(' + teams.length + ' команд)'"></span>
+                    </h3>
+                    
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4" :id="'block2-' + day">
+                        <template x-for="(team, idx) in teams" :key="'b2-'+day+'-'+idx">
+                            <div class="bg-white border border-gray-200 rounded-lg shadow-sm flex flex-col">
+                                <div class="p-3 border-b border-gray-100 flex justify-between items-start bg-teal-50 rounded-t-lg">
+                                    <div>
+                                        <div class="font-bold text-gray-800 text-sm" x-text="'Команда ' + (idx + 1)"></div>
+                                        <div class="text-xs text-teal-600 mt-0.5 font-medium" x-text="team.institute"></div>
+                                    </div>
+                                    <span class="text-xs font-mono px-2 py-1 rounded border"
+                                          :class="team.students.length >= 8 ? 'bg-red-50 border-red-200 text-red-600' : 'bg-white border-gray-200 text-gray-600'"
+                                          x-text="team.students.length + '/8'"></span>
+                                </div>
+                                
+                                <div class="px-3 py-2 border-b border-gray-100">
+                                    <div class="text-[10px] uppercase text-gray-400 font-bold mb-1">Наставники</div>
+                                    <div class="flex flex-wrap gap-1">
+                                        <template x-for="m in team.mentors">
+                                            <span class="text-xs bg-purple-50 border border-purple-100 text-purple-700 px-2 py-0.5 rounded" x-text="m.full_name"></span>
+                                        </template>
+                                    </div>
+                                </div>
+
+                                <div class="flex-grow p-2 bg-gray-50/50">
+                                    <div class="text-[10px] uppercase text-gray-400 font-bold px-1 mb-1">Студенты</div>
+                                    <ul class="sortable-list-b2 space-y-1 min-h-[40px]" :data-day="day" :data-team-id="idx">
+                                        <template x-for="s in team.students" :key="s.full_name">
+                                            <li class="bg-white border border-gray-200 p-2 rounded text-sm cursor-grab active:cursor-grabbing hover:border-teal-300 transition flex justify-between"
+                                                :data-name="s.full_name" :data-institute="s.institute">
+                                                <span class="text-gray-700" x-text="s.full_name"></span>
+                                                <span class="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded" x-text="s.institute"></span>
+                                            </li>
+                                        </template>
+                                    </ul>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>
+
+<style>
+    .sortable-ghost { opacity: 0.4; background-color: #e5e7eb; border: 2px dashed #9ca3af; }
+    .sortable-drag { cursor: grabbing; background: white; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); transform: rotate(2deg); }
+</style>
+
+<script>
+document.addEventListener('alpine:init', () => {
+    Alpine.data('teamGenerator', () => ({
+        activeTab: 'block1',
+        
+        block1: {
+            files: { students: null, mentors: null },
+            loading: false,
+            result: null,
+            unassigned: null,
+            stats: {},
+            error: null,
+            exportDay: 'all' // Для выбора дня экспорта
+        },
+        
+        block2: {
+            files: { students: null, mentors: null },
+            loading: false,
+            result: null,
+            unassigned: null,
+            stats: {},
+            error: null,
+            exportDay: 'all' // Для выбора дня экспорта
+        },
+        
+        sortables: [],
+
+        handleFile(e, block, type) {
+            this[block].files[type] = e.target.files[0];
+        },
+
+        async generate(block) {
+            const state = this[block];
+            state.loading = true;
+            state.error = null;
+            
+            const formData = new FormData();
+            formData.append('students', state.files.students);
+            formData.append('mentors', state.files.mentors);
+            formData.append('block', block);
+
+            try {
+                const res = await fetch('/api/teams/generate', { method: 'POST', body: formData });
+                if (!res.ok) throw new Error((await res.json()).detail || 'Ошибка сервера');
+                
+                const data = await res.json();
+                
+                state.result = data.data; // Теперь берем из data.data (согласно API)
+                state.unassigned = data['unassigned_' + block];
+                state.stats = data.stats;
+                
+                this.$nextTick(() => this.initDragAndDrop(block));
+
+            } catch (e) {
+                state.error = e.message;
+            } finally {
+                state.loading = false;
+            }
+        },
+
+        initDragAndDrop(block) {
+            this.sortables.forEach(s => s.destroy());
+            this.sortables = [];
+            
+            const maxStudents = block === 'block1' ? 12 : 8;
+            const selector = block === 'block1' ? '.sortable-list-b1' : '.sortable-list-b2';
+            const containers = document.querySelectorAll(selector);
+            const self = this;
+
+            containers.forEach(el => {
+                const sortable = new Sortable(el, {
+                    group: {
+                        name: block + '-' + el.dataset.day,
+                        put: function(to) { return to.el.children.length < maxStudents; }
+                    },
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    dragClass: 'sortable-drag',
+                    onEnd: (evt) => self.syncData(block, evt)
+                });
+                this.sortables.push(sortable);
+            });
+        },
+        
+        syncData(block, evt) {
+            if (evt.to === evt.from && evt.oldIndex === evt.newIndex) return;
+            
+            const day = evt.from.dataset.day;
+            const fromIdx = parseInt(evt.from.dataset.teamId);
+            const toIdx = parseInt(evt.to.dataset.teamId);
+            
+            const teams = this[block].result[day];
+            const student = teams[fromIdx].students.splice(evt.oldIndex, 1)[0];
+            teams[toIdx].students.splice(evt.newIndex, 0, student);
+            
+            // Пересчитываем только студентов в командах
+            this[block].stats.assigned_students = Object.values(this[block].result).flat().reduce((sum, t) => sum + t.students.length, 0);
+        },
+
+        resetBlock(block) {
+            this[block] = {
+                files: { students: null, mentors: null },
+                loading: false,
+                result: null,
+                unassigned: null,
+                stats: {},
+                error: null,
+                exportDay: 'all'
+            };
+        },
+
+        async exportWord(block) {
+            const state = this[block];
+            
+            const formData = new FormData();
+            formData.append('teams_data', JSON.stringify(state.result));
+            formData.append('day', state.exportDay);
+            formData.append('block', block);
+
+            try {
+                const res = await fetch('/api/teams/export-word', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                if (!res.ok) throw new Error('Ошибка экспорта');
+                
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                // Имя файла: teams_block1_all.docx или teams_block1_Вторник.docx
+                a.download = `teams_${block}_${state.exportDay}.docx`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+                
+            } catch (e) {
+                alert('Ошибка при экспорте: ' + e.message);
+            }
+        }
+    }))
+})
+</script>
+{% endblock %}
