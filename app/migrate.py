@@ -10,6 +10,16 @@ async def migrate():
     async with engine.begin() as connection:
         await connection.execute(text("SELECT pg_advisory_xact_lock(692940178)"))
         await connection.run_sync(Base.metadata.create_all)
+        if await connection.scalar(text("""
+            INSERT INTO blocks (id, name) VALUES (1, 'Блок 1'), (2, 'Блок 2')
+            ON CONFLICT (id) DO NOTHING RETURNING id
+        """)):
+            await connection.execute(text("""
+                SELECT setval(
+                    pg_get_serial_sequence('blocks', 'id'),
+                    GREATEST((SELECT max(id) FROM blocks), nextval(pg_get_serial_sequence('blocks', 'id')))
+                )
+            """))
         await connection.execute(text("""
             ALTER TABLE telegram_challenges
                 ADD COLUMN IF NOT EXISTS telegram_label varchar(255),

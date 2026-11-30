@@ -111,6 +111,22 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 303)
         return response.headers["location"]
 
+    async def test_health_checks_postgresql(self):
+        client = await self.browser()
+        response = await client.get("/healthz")
+        self.assertEqual((response.status_code, response.json()), (200, {"status": "ok"}))
+        async with self.sessions() as db:
+            self.assertEqual((await db.scalars(select(m.Block.id).order_by(m.Block.id))).all(), [1, 2])
+
+        async def unavailable_db():
+            conn = AsyncMock()
+            conn.execute.side_effect = OSError("test database is unavailable")
+            yield conn
+
+        with patch.dict(app.dependency_overrides, {get_session: unavailable_db}):
+            response = await client.get("/healthz")
+        self.assertEqual((response.status_code, response.json()), (503, {"status": "unavailable"}))
+
     async def test_official_telegram_login(self):
         client_id = "123456789"
         telegram_id = 4_200_000_003
@@ -383,7 +399,7 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
                     (("В команде", "ИПГС"), ("Новый студент", None), ("Отсутствовал", "ИПГС"), ("Выбыл", "ИПГС"))
                 )
             ]
-            db.add_all([assigned, new, absent, dropped, m.Block(id=1, name="Первый")])
+            db.add_all([assigned, new, absent, dropped])
             await db.flush()
             group = m.Group(name="Команда", block_id=1)
             db.add(group)
@@ -479,9 +495,10 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_upgrade_preserves_marks_and_active_links_on_rerun(self):
         async with self.sessions.begin() as db:
+            await db.execute(update(m.Block).where(m.Block.id == 1).values(name="Первый учебный блок"))
             student = m.User(email="legacy@example.org", role=m.UserRoleEnum.student, password_hash=self.password,
                              student=m.Student(full_name="Ученик"))
-            db.add_all([student, m.Block(id=1, name="Первый")])
+            db.add(student)
             await db.flush()
             lessons = [m.Lesson(title=str(i), block_id=1) for i in range(4)]
             db.add_all(lessons)
@@ -497,6 +514,7 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
             await migrate.migrate()
             await migrate.migrate()
         async with self.sessions() as db:
+            self.assertEqual(await db.scalar(select(m.Block.name).where(m.Block.id == 1)), "Первый учебный блок")
             self.assertEqual((await db.execute(select(m.StudentBlockScore.day1, m.StudentBlockScore.total))).one(), (4, 16))
             user = await db.scalar(select(m.User))
             self.assertEqual(user.telegram_reset_digest, auth.token_digest("t" * 43))
@@ -515,8 +533,6 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
             (("А", 1), ("Позже", 1), ("Без даты", 1), ("Б", 2), ("Тест", 2), ("Д", 2), ("Опоздание", 2), ("Ф", 2))
         ]
         async with self.sessions.begin() as db:
-            db.add_all([m.Block(id=i, name=str(i)) for i in (1, 2)])
-            await db.flush()
             db.add_all([pupil, peer, mentor, first, second, new_team, a, future, unscheduled, b, quiz, d, late, f])
             await db.flush()
             for group in (first, second):

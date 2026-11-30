@@ -1,9 +1,12 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -23,6 +26,8 @@ from app.services.mail import notification_worker
 from app.services.telegram import telegram_polling_worker
 
 from app.config import app_settings
+from app.db import get_session
+from app.models import User
 
 
 class NoStoreMiddleware(BaseHTTPMiddleware):
@@ -74,6 +79,15 @@ async def invalid_request(_request, exc):
 @app.get("/")
 async def root():
     return RedirectResponse(url="/login")
+
+
+@app.get("/healthz", include_in_schema=False)
+async def health(db: AsyncSession = Depends(get_session)):
+    try:
+        await db.execute(select(User.session_version).limit(1))
+    except (OSError, SQLAlchemyError):
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ok"}
 
 
 # --- Routers ---

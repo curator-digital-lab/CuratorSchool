@@ -30,8 +30,8 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-`app.seed_demo` выполняется один раз для пустой локальной базы. Он создаёт два учебных блока,
-команды, занятия, один домашний тест и демо-аккаунты. Пароль выводится в терминале после заполнения.
+`app.migrate` создаёт два учебных блока. `app.seed_demo` выполняется один раз для пустой локальной базы
+и добавляет команды, занятия, один домашний тест и демо-аккаунты. Пароль выводится в терминале после заполнения.
 Для базы с существующими данными достаточно миграции.
 
 - Ученик входит как `student@example.org`, наставник — как `mentor@example.org`.
@@ -140,6 +140,47 @@ docker compose up -d web
 В GitHub передаются исходники, шаблон `.env.example` и тесты. Рабочий `.env`, файлы PostgreSQL,
 резервные копии, выгрузки и журналы храните отдельно. Для передачи доступа используйте свой менеджер секретов
 или панель хостинга. Для почтовых проверок и демо используйте отдельную базу.
+
+### Развёртывание с собственной PostgreSQL и HTTPS
+
+Для нового Linux-сервера с Docker Compose приготовлен `compose.production.yml` с PostgreSQL 17. В нём Caddy принимает
+соединения на портах 80 и 443 и проксирует приложение. PostgreSQL доступна контейнеру приложения по
+внутренней сети. Данные PostgreSQL и сертификаты Caddy хранятся в именованных томах.
+
+1. После получения сервера направьте DNS-записи домена на его публичный адрес и откройте входящие
+   TCP-порты 80 и 443. Запись AAAA нужна только при настроенном IPv6 на сервере.
+2. Передайте на сервер исходники и заполните закрытый `.env.production` по шаблону `.env.production.example`.
+   Для `POSTGRES_PASSWORD`, `SECRET_KEY`, `ADMIN_TOKEN` и `TELEGRAM_WEBHOOK_SECRET` используйте отдельные
+   значения, сгенерированные через `secrets.token_urlsafe(32)`. Укажите SMTP и данные Telegram из BotFather.
+   При обновлении существующего развёртывания сохраните действующие секреты и заранее сделайте резервную копию.
+3. В оболочке Linux из каталога проекта выполните:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yml up -d --wait postgres
+docker compose --env-file .env.production -f compose.production.yml build web
+docker compose --env-file .env.production -f compose.production.yml run --rm --no-deps web python -m app.migrate
+docker compose --env-file .env.production -f compose.production.yml up -d --wait
+```
+
+Для существующей установки остановите старое приложение перед изменением схемы. Сохраните резервную
+копию закрыто, отдельно от исходников. Команда для копии PostgreSQL в Linux:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yml exec -T postgres pg_dump -U school -d school -Fc > school.dump
+```
+
+После запуска `https://curatorschool.ru/healthz` должен вернуть HTTP 200 и `{"status":"ok"}`.
+Затем проверьте реальную доставку первого письма и зарегистрируйте Telegram webhook для привязки и восстановления:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yml exec web python -m app.telegram_webhook --apply
+```
+
+Проверьте официальный вход Telegram отдельно по настройкам Login Widget ниже. Учебные данные для
+боевого запуска возьмите из согласованной базы или подготовленной программы. Демоданные предназначены для локальной проверки.
+
+GitHub Actions запускает интеграционные тесты на отдельной PostgreSQL после отправки изменений в репозиторий.
+Серверные секреты для этой проверки не требуются.
 
 ## Подключение Telegram
 

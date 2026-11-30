@@ -11,10 +11,9 @@ from app.auth import hash_password, utc_now
 from app.config import app_settings
 from app.db import async_session_maker, engine
 from app.models import (
-    Block, Group, GroupLessonSchedule, Lesson, LessonAttendance, LessonTest, Mentor, MentorGroup,
+    Group, GroupLessonSchedule, Lesson, LessonAttendance, LessonTest, Mentor, MentorGroup,
     Student, StudentBlockScore, StudentGroup, User, UserRoleEnum,
 )
-from app.services.academy import TRAINING_BLOCKS
 
 STUDENT_EMAIL = "student@example.org"
 MENTOR_EMAIL = "mentor@example.org"
@@ -29,7 +28,7 @@ async def seed_demo():
     now = utc_now()
     async with async_session_maker.begin() as db:
         await db.execute(text("SELECT pg_advisory_xact_lock(692940179)"))
-        if await db.scalar(select(or_(exists(select(User.id)), exists(select(Block.id)), exists(select(Lesson.id))))):
+        if await db.scalar(select(or_(exists(select(User.id)), exists(select(Group.id)), exists(select(Lesson.id))))):
             raise SystemExit("В базе уже есть данные. Создайте отдельную пустую базу для демо.")
 
         pupil = User(
@@ -40,9 +39,8 @@ async def seed_demo():
             email=MENTOR_EMAIL, password_hash=password_hash, role=UserRoleEnum.mentor, email_verified_at=now,
             mentor=Mentor(full_name="Наставник Демо"),
         )
-        db.add_all([pupil, mentor, *(Block(id=i, name=f"Блок {i}") for i in TRAINING_BLOCKS)])
+        db.add_all([pupil, mentor])
         await db.flush()
-        await db.execute(text("SELECT setval(pg_get_serial_sequence('blocks', 'id'), (SELECT max(id) FROM blocks))"))
 
         for block_id, title, points in ((1, "Работа в команде", 3), (2, "Практика наставничества", 0)):
             group = Group(name="Учебная команда", block_id=block_id)
