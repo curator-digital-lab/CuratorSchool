@@ -73,8 +73,10 @@
         <button>Войти</button>
         <div class="actions"><a href="/register">Регистрация</a><a href="/account/password/forgot">Забыли пароль?</a></div>
       </form>
-      {% if telegram_available %}
-        <div style="margin-top:1rem">{{ telegram_action('login', 'Войти через Telegram') }}</div>
+      {% if telegram_login_available %}
+        <form method="post" action="/account/telegram/login" style="margin-top:1rem">{{ stamp() }}
+          <button class="secondary">Войти через Telegram</button>
+        </form>
       {% endif %}
     </section>
     <details class="card"><summary>Вход организатора по токену</summary>
@@ -188,13 +190,75 @@
     {% endif %}
   {% elif page == 'telegram' %}
     <section class="card">
-      <h1>Подтверждение через Telegram</h1>
-      <p>Действие — {{ purpose }}. Откройте бота, нажмите «Запустить» и введите полученный код на этой странице.</p>
+      {% if telegram_purpose == 'link' %}
+        <h1>Привязка Telegram</h1>
+        <p>Откройте бота и нажмите «Запустить». Затем вернитесь на эту страницу.</p>
+      {% else %}
+        <h1>Подтверждение через Telegram</h1>
+        <p>Действие — {{ purpose }}. Откройте бота, нажмите «Запустить» и введите полученный код на этой странице.</p>
+      {% endif %}
       <p><a class="button" href="{{ bot_link }}" target="_blank" rel="noopener noreferrer">Открыть бота</a></p>
-      <form class="stack" method="post" action="/account/telegram/complete">{{ stamp() }}
-        <label>Код из Telegram <input name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required></label>
-        <button>Подтвердить</button>
-      </form>
+      {% if telegram_purpose == 'link' %}
+        <p class="muted" id="telegram-link-status" role="status">Ждём подтверждения из Telegram…</p>
+        <form id="telegram-link-form" class="stack" method="post" action="/account/telegram/link" hidden>
+          {{ stamp() }}<input type="hidden" name="challenge" value="{{ challenge_digest }}">
+          <button>Подтвердить привязку</button>
+        </form>
+        <p><a href="/account">В личный кабинет</a></p>
+        <script>
+          const form = document.getElementById('telegram-link-form');
+          const status = document.getElementById('telegram-link-status');
+          const button = form.querySelector('button');
+          const params = new URLSearchParams({challenge: form.elements.namedItem('challenge').value});
+
+          async function checkTelegram() {
+            try {
+              const response = await fetch('/account/telegram/link/status?' + params);
+              const result = await response.json();
+              if (!response.ok) {
+                status.textContent = result.detail;
+                return;
+              }
+              if (result.account) {
+                status.textContent = 'Привязать Telegram-аккаунт ' + result.account + '?';
+                form.hidden = false;
+                return;
+              }
+              status.textContent = result.bot_ready
+                ? 'Ждём подтверждения из Telegram…'
+                : 'Сайт пока не получает сообщения от Telegram. Проверяем подключение…';
+            } catch {
+              status.textContent = 'Не удалось проверить Telegram. Повторяем запрос…';
+            }
+            setTimeout(checkTelegram, 2000);
+          }
+
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            button.disabled = true;
+            try {
+              const response = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+              if (response.ok) {
+                window.location.assign('/account');
+                return;
+              }
+              status.textContent = (await response.json()).detail;
+              form.hidden = true;
+            } catch {
+              status.textContent = 'Не удалось завершить привязку. Попробуйте ещё раз.';
+              button.disabled = false;
+            }
+          });
+          checkTelegram();
+        </script>
+      {% elif telegram_purpose == 'reset' %}
+        <form class="stack" method="post" action="/account/telegram/complete">{{ stamp() }}
+          <label>Шесть цифр из Telegram
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+          </label>
+          <button>Подтвердить</button>
+        </form>
+      {% endif %}
     </section>
   {% elif page == 'cabinet' %}
     <h1>Личный кабинет</h1>

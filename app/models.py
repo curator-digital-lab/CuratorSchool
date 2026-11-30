@@ -391,6 +391,8 @@ class TelegramChallenge(Base):
     session_version: Mapped[int | None] = mapped_column(Integer)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     telegram_id: Mapped[int | None] = mapped_column(BigInteger)
+    telegram_label: Mapped[str | None] = mapped_column(String(255))
+    invalid_code_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
 
 class AccountLinkMail(Base):

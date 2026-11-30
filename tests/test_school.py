@@ -1,13 +1,21 @@
 import asyncio
+import base64
+import hashlib
+import json
 import os
 import re
 import unittest
+from contextlib import redirect_stdout
 from datetime import timedelta
-from io import BytesIO
-from unittest.mock import AsyncMock, patch
+from io import BytesIO, StringIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from openpyxl import load_workbook
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -17,11 +25,44 @@ with patch.dict(os.environ, {
     "DATABASE_URL": TEST_DB or "postgresql+asyncpg://localhost/unused",
     "SECRET_KEY": "school-tests-only", "ADMIN_TOKEN": "test-organizer",
     "PUBLIC_BASE_URL": "https://school.test",
+    "SESSION_HTTPS_ONLY": "true",
 }):
-    from app import auth, migrate, models as m
+    from app import auth, migrate, models as m, telegram_webhook
     from app.db import get_session
     from app.main import app
-    from app.services import mail
+    from app.routes import telegram
+    from app.services import mail, telegram as telegram_service, telegram_login
+
+
+class TelegramWebhookTests(unittest.TestCase):
+    def test_apply_checks_site_and_keeps_another_webhook(self):
+        settings = telegram_webhook.settings
+        url = "https://curatorschool.ru/account/telegram/webhook"
+        secret = "s" * 43
+        with (
+            patch.multiple(settings, PUBLIC_BASE_URL="https://curatorschool.ru", TELEGRAM_TRANSPORT="webhook",
+                           TELEGRAM_BOT_USERNAME="test_school_bot", TELEGRAM_BOT_TOKEN="123:test_token",
+                           TELEGRAM_WEBHOOK_SECRET=secret),
+            patch.object(telegram_webhook, "check_endpoint") as probe,
+            patch.object(telegram_webhook, "bot_api") as api,
+            redirect_stdout(StringIO()),
+        ):
+            bot = {"username": settings.TELEGRAM_BOT_USERNAME}
+            api.side_effect = [bot, {"url": "https://other.test/webhook"}]
+            with self.assertRaisesRegex(RuntimeError, "другому webhook"):
+                telegram_webhook.configure_webhook(True)
+            probe.assert_not_called()
+            self.assertEqual(api.call_args_list, [call("getMe"), call("getWebhookInfo")])
+
+            api.reset_mock()
+            api.side_effect = [bot, {"url": ""}, True, {"url": url, "pending_update_count": 0}]
+            telegram_webhook.configure_webhook(True)
+            probe.assert_called_once_with(url)
+            self.assertEqual(api.call_args_list, [
+                call("getMe"), call("getWebhookInfo"),
+                call("setWebhook", url=url, secret_token=secret, allowed_updates=["message"]),
+                call("getWebhookInfo"),
+            ])
 
 
 @unittest.skipUnless(TEST_DB, "Задайте SCHOOL_TEST_DATABASE_URL для тестовой PostgreSQL")
@@ -44,6 +85,7 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(app.dependency_overrides, {get_session: session}))
         self.enterContext(patch.object(auth, "async_session_maker", self.sessions))
         self.enterContext(patch.object(mail, "async_session_maker", self.sessions))
+        auth.attempts_by_client.clear()
         self.delivery = self.enterContext(patch.object(mail, "deliver_mail", new_callable=AsyncMock))
         self.delivery.return_value = True
         self.now = auth.utc_now()
@@ -68,6 +110,269 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
         response = await client.post("/login", data={"csrf": await self.stamp(client), "email": email, "password": password})
         self.assertEqual(response.status_code, 303)
         return response.headers["location"]
+
+    async def test_official_telegram_login(self):
+        client_id = "123456789"
+        telegram_id = 4_200_000_003
+        email = "oidc@example.org"
+        async with self.sessions.begin() as db:
+            db.add(m.User(
+                email=email, role=m.UserRoleEnum.student, password_hash=self.password,
+                email_verified_at=self.now, telegram_id=telegram_id, student=m.Student(full_name="Ученик"),
+            ))
+        self.enterContext(patch.multiple(
+            telegram.settings, TELEGRAM_LOGIN_CLIENT_ID=client_id, TELEGRAM_LOGIN_CLIENT_SECRET="fake-client-secret",
+            TELEGRAM_BOT_TOKEN="",
+        ))
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        fetch_key = self.enterContext(patch.object(
+            telegram_login.jwks_client, "get_signing_key_from_jwt", return_value=SimpleNamespace(key=key.public_key()),
+        ))
+        opener = self.enterContext(patch.object(telegram_login, "build_opener")).return_value
+        browser, other_browser = await self.browser(), await self.browser()
+        start_path = "/account/telegram/login"
+        callback_path = telegram_login.CALLBACK_PATH
+        callback = f"https://school.test{callback_path}"
+
+        async def begin(client):
+            page = (await client.get("/login")).raise_for_status()
+            self.assertIn(f'action="{start_path}"', page.text)
+            stamp = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
+            started = await client.post(start_path, data={"csrf": stamp})
+            self.assertEqual(started.status_code, 303)
+            url = urlsplit(started.headers["location"])
+            self.assertEqual((url.scheme, url.netloc, url.path), ("https", "oauth.telegram.org", "/auth"))
+            params = {name: values[0] for name, values in parse_qs(url.query).items()}
+            self.assertEqual(params["redirect_uri"], callback)
+            self.assertEqual(params["client_id"], client_id)
+            self.assertEqual(params["scope"], "openid profile")
+            self.assertEqual(params["code_challenge_method"], "S256")
+            self.assertNotIn("code_verifier", params)
+            return params
+
+        def signed_reply(*, signing_key=key, **overrides):
+            now = int(auth.utc_now().timestamp())
+            claims = {"iss": telegram_login.ISSUER, "aud": client_id, "sub": "opaque-subject",
+                      "id": telegram_id, "iat": now, "exp": now + 60, **overrides}
+            id_token = jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": "test-key"})
+            opener.open.return_value = BytesIO(json.dumps({"id_token": id_token}).encode())
+
+        self.assertEqual((await browser.post(start_path)).status_code, 403)
+        flow = await begin(browser)
+        params = {"state": flow["state"], "code": "telegram-test-code"}
+        self.assertEqual((await other_browser.get(callback_path, params=params)).status_code, 400)
+        self.assertEqual((await browser.get(callback_path, params={**params, "state": "not-ours"})).status_code, 400)
+        opener.open.assert_not_called()
+        signed_reply()
+        complete = await browser.get(callback_path, params=params)
+        self.assertEqual(complete.status_code, 303)
+        self.assertEqual(complete.headers["location"], "/account")
+        self.assertIn(email, (await browser.get("/account")).text)
+        self.assertEqual((await browser.get(callback_path, params=params)).status_code, 400)
+        opener.open.assert_called_once()
+        fetch_key.assert_called_once()
+        token_request = opener.open.call_args.args[0]
+        self.assertEqual(token_request.full_url, telegram_login.ISSUER + "/token")
+        basic = base64.b64encode(f"{client_id}:fake-client-secret".encode()).decode()
+        self.assertEqual(token_request.get_header("Authorization"), f"Basic {basic}")
+        payload = parse_qs(token_request.data.decode())
+        self.assertEqual(payload["redirect_uri"], [callback])
+        self.assertEqual(payload["code"], [params["code"]])
+        digest = hashlib.sha256(payload["code_verifier"][0].encode()).digest()
+        self.assertEqual(base64.urlsafe_b64encode(digest).rstrip(b"=").decode(), flow["code_challenge"])
+
+        forged = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        for overrides, expected in (
+            ({"id": telegram_id + 1}, 403),
+            ({"aud": "999"}, 400),
+            ({"iss": "https://other.test"}, 400),
+            ({"exp": 1}, 400),
+            ({"signing_key": forged}, 400),
+        ):
+            with self.subTest(overrides=list(overrides)):
+                next_flow = await begin(other_browser)
+                signed_reply(**overrides)
+                reply = await other_browser.get(callback_path, params={"state": next_flow["state"], "code": "code"})
+                self.assertEqual(reply.status_code, expected)
+                self.assertEqual((await other_browser.get("/api/streak/me")).status_code, 401)
+        timeout = await begin(other_browser)
+        with patch.object(telegram, "utc_now", return_value=self.now + timedelta(minutes=7)):
+            reply = await other_browser.get(callback_path, params={"state": timeout["state"], "code": "code"})
+        self.assertEqual(reply.status_code, 400)
+        async with self.sessions() as db:
+            self.assertEqual((await db.scalars(select(m.User.email))).all(), [email])
+
+    async def test_telegram_link_recovery_and_unlink(self):
+        telegram_id = 4_200_000_001
+        first_email, second_email = "linked@example.org", "other@example.org"
+        async with self.sessions.begin() as db:
+            for name, email in (("Владелец", first_email), ("Другой ученик", second_email)):
+                db.add(m.User(
+                    email=email, role=m.UserRoleEnum.student, password_hash=self.password, email_verified_at=self.now,
+                    student=m.Student(full_name=name, tg_link="@same_profile"),
+                ))
+        self.enterContext(patch.multiple(
+            telegram.settings, TELEGRAM_BOT_USERNAME="test_school_bot", TELEGRAM_BOT_TOKEN="123:test_token",
+            TELEGRAM_WEBHOOK_SECRET="s" * 43, TELEGRAM_TRANSPORT="webhook",
+        ))
+        bot = self.enterContext(patch.object(telegram_service, "bot_api"))
+        first, second, visitor = await self.browser(), await self.browser(), await self.browser()
+        base = "/account/telegram"
+        webhook = base + "/webhook"
+        webhook_headers = {"X-Telegram-Bot-Api-Secret-Token": telegram.settings.TELEGRAM_WEBHOOK_SECRET}
+
+        async def start(client, purpose):
+            page = "/account" if purpose == "link" else "/login"
+            stamp = await self.stamp(client, page)
+            result = await client.post(base + "/start", data={"csrf": stamp, "purpose": purpose})
+            start_token = re.search(r"\?start=([A-Za-z0-9_-]{43})", result.raise_for_status().text)[1]
+            if purpose == "link":
+                self.assertNotIn('name="code"', result.text)
+                self.assertIn(f'name="challenge" value="{auth.token_digest(start_token)}"', result.text)
+            return stamp, start_token
+
+        async def message_from_bot(start_token, *, check_sender=False):
+            update = {"message": {"text": "/start " + start_token,
+                                  "from": {"id": telegram_id, "is_bot": False, "first_name": "Владелец",
+                                           "username": "telegram_owner"},
+                                  "chat": {"id": telegram_id, "type": "private"}}}
+            bot.reset_mock()
+            if check_sender:
+                self.assertEqual((await visitor.post(webhook, json=update)).status_code, 403)
+                update["message"]["chat"]["type"] = "group"
+                self.assertEqual((await visitor.post(webhook, json=update, headers=webhook_headers)).status_code, 200)
+                bot.assert_not_called()
+                update["message"]["chat"]["type"] = "private"
+            self.assertEqual((await visitor.post(webhook, json=update, headers=webhook_headers)).status_code, 200)
+            bot.assert_called_once()
+            self.assertEqual(bot.call_args.args, ("sendMessage",))
+            self.assertEqual(bot.call_args.kwargs["chat_id"], telegram_id)
+            self.assertFalse(bot.call_args.kwargs.get("protect_content", False))
+            return bot.call_args.kwargs
+
+        async def code_from_bot(start_token):
+            return re.search(r"Код: ([0-9]{6})\n", (await message_from_bot(start_token))["text"])[1]
+
+        async def start_in_bot(start_token, *, check_sender=False):
+            message = await message_from_bot(start_token, check_sender=check_sender)
+            self.assertNotIn("Код:", message["text"])
+            self.assertIn("Подтвердить привязку", message["text"])
+            self.assertNotIn("reply_markup", message)
+
+        async def link_status(client, start_token):
+            return await client.get(base + "/link/status", params={"challenge": auth.token_digest(start_token)})
+
+        async def confirm_link(client, stamp, start_token):
+            return await client.post(base + "/link", data={"csrf": stamp, "challenge": auth.token_digest(start_token)})
+
+        async def complete(client, stamp, code):
+            return await client.post(base + "/complete", data={"csrf": stamp, "code": code})
+
+        stamp = await self.stamp(visitor)
+        self.assertEqual((await visitor.post(base + "/start", data={"csrf": stamp, "purpose": "link"})).status_code, 403)
+        outdated = await visitor.post(base + "/start", data={"csrf": stamp, "purpose": "login"})
+        self.assertEqual(outdated.status_code, 422)
+        stamp, token = await start(visitor, "reset")
+        self.assertEqual((await complete(visitor, stamp, await code_from_bot(token))).status_code, 403)
+
+        await self.login(first, first_email)
+        await self.login(second, second_email)
+        stamp, token = await start(first, "link")
+        self.assertEqual((await link_status(first, token)).json(), {"account": None, "bot_ready": True})
+        self.assertEqual((await confirm_link(first, stamp, token)).status_code, 409)
+        await start_in_bot(token, check_sender=True)
+        other_stamp, _ = await start(second, "link")
+        self.assertEqual((await link_status(second, token)).status_code, 410)
+        self.assertEqual((await confirm_link(second, other_stamp, token)).status_code, 410)
+        self.assertEqual((await link_status(first, token)).json()["account"], f"Владелец · @telegram_owner · ID {telegram_id}")
+        self.assertNotIn("Telegram привязан.", (await first.get("/account")).text)
+        self.assertEqual((await complete(first, stamp, "000000")).status_code, 400)
+        race = await asyncio.gather(confirm_link(first, stamp, token), confirm_link(first, stamp, token))
+        self.assertEqual(sorted(result.status_code for result in race), [204, 410])
+        stamp, token = await start(second, "link")
+        await start_in_bot(token)
+        self.assertEqual((await confirm_link(second, stamp, token)).status_code, 409)
+
+        stamp, token = await start(visitor, "reset")
+        correct = await code_from_bot(token)
+        wrong = "000000" if correct != "000000" else "000001"
+        self.assertEqual((await complete(visitor, stamp, "abc123")).status_code, 422)
+        for expected in [400, 400, 400, 400, 429]:
+            self.assertEqual((await complete(visitor, stamp, wrong)).status_code, expected)
+        self.assertEqual((await complete(visitor, stamp, correct)).status_code, 400)
+
+        stamp, token = await start(visitor, "reset")
+        reset_page = await complete(visitor, stamp, await code_from_bot(token))
+        reset_token = re.search(r'id="link-token" value="([A-Za-z0-9_-]{43})"', reset_page.raise_for_status().text)[1]
+        reset_data = {"csrf": stamp, "token": reset_token, "password": "newpass"}
+        reset_path = "/account/password/reset"
+        self.assertEqual((await visitor.post(reset_path, data=reset_data)).status_code, 200)
+        reset_data["csrf"] = await self.stamp(visitor)
+        self.assertEqual((await visitor.post(reset_path, data=reset_data)).status_code, 400)
+
+        await self.login(first, first_email, "newpass")
+        stamp, token = await start(visitor, "reset")
+        stale_code = await code_from_bot(token)
+        unlink_stamp = await self.stamp(first, "/account")
+        await first.post(base + "/unlink", data={"csrf": unlink_stamp, "password": "testpw"})
+        self.assertIn("Неверный текущий пароль", (await first.get("/account")).text)
+        await first.post(base + "/unlink", data={"csrf": unlink_stamp, "password": "newpass"})
+        self.assertNotIn("Telegram привязан.", (await first.get("/account")).text)
+        second_stamp, second_token = await start(second, "link")
+        await start_in_bot(second_token)
+        self.assertEqual((await confirm_link(second, second_stamp, second_token)).status_code, 204)
+        self.assertEqual((await complete(visitor, stamp, stale_code)).status_code, 403)
+        self.assertEqual((await visitor.get("/api/streak/me")).status_code, 401)
+        async with self.sessions() as db:
+            links = dict((await db.execute(select(m.User.email, m.User.telegram_id))).all())
+        self.assertEqual(links, {first_email: None, second_email: telegram_id})
+
+    async def test_local_telegram_polling_receives_bot_updates(self):
+        email = "local-telegram@example.org"
+        telegram_id = 4_200_000_002
+        async with self.sessions.begin() as db:
+            db.add(m.User(email=email, role=m.UserRoleEnum.student, password_hash=self.password,
+                          email_verified_at=self.now, student=m.Student(full_name="Ученик")))
+        self.enterContext(patch.multiple(
+            telegram.settings, TELEGRAM_TRANSPORT="polling", PUBLIC_BASE_URL="http://127.0.0.1:8000",
+            TELEGRAM_BOT_USERNAME="test_school_bot", TELEGRAM_BOT_TOKEN="123:test_token", TELEGRAM_WEBHOOK_SECRET="",
+        ))
+        self.enterContext(patch.object(telegram_service, "async_session_maker", self.sessions))
+        visitor = await self.browser()
+        await self.login(visitor, email)
+        stamp = await self.stamp(visitor, "/account")
+        started = await visitor.post("/account/telegram/start", data={"csrf": stamp, "purpose": "link"})
+        token = re.search(r"\?start=([A-Za-z0-9_-]{43})", started.raise_for_status().text)[1]
+        self.assertNotIn('name="code"', started.text)
+        challenge = auth.token_digest(token)
+        offline = await visitor.get("/account/telegram/link/status", params={"challenge": challenge})
+        self.assertEqual(offline.json(), {"account": None, "bot_ready": False})
+        update = {"update_id": 71, "message": {
+            "text": "/start " + token, "from": {"id": telegram_id, "is_bot": False},
+            "chat": {"id": telegram_id, "type": "private"},
+        }}
+        self.assertEqual((await visitor.post("/account/telegram/webhook", json=update)).status_code, 403)
+        with patch.object(telegram_service, "bot_api") as api:
+            api.side_effect = [{"username": "test_school_bot"}, {"url": "https://other.test/webhook"}]
+            await asyncio.wait_for(telegram_service.telegram_polling_worker(), timeout=5)
+            self.assertEqual(api.call_args_list, [call("getMe"), call("getWebhookInfo")])
+
+            api.reset_mock()
+            api.side_effect = [
+                {"username": "test_school_bot"}, {"url": ""}, [update], {},
+                telegram_service.TelegramAPIError("Polling stopped", 409),
+            ]
+            await asyncio.wait_for(telegram_service.telegram_polling_worker(), timeout=5)
+            self.assertEqual(api.call_args_list[2].kwargs["offset"], 0)
+            self.assertEqual(api.call_args_list[2].kwargs["timeout"], 0)
+            self.assertEqual(api.call_args_list[3].args, ("sendMessage",))
+            self.assertEqual(api.call_args_list[4].kwargs["offset"], 72)
+            self.assertNotIn("Код:", api.call_args_list[3].kwargs["text"])
+        status = await visitor.get("/account/telegram/link/status", params={"challenge": challenge})
+        self.assertEqual(status.json()["account"], f"ID {telegram_id}")
+        completed = await visitor.post("/account/telegram/link", data={"csrf": stamp, "challenge": challenge})
+        self.assertEqual(completed.status_code, 204)
+        self.assertIn("Telegram привязан.", (await visitor.get("/account")).text)
 
     async def test_export_includes_students_without_marks(self):
         async with self.sessions.begin() as db:
@@ -199,9 +504,9 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_attendance_tests_transfers_and_restorations(self):
         pupil = m.User(email="pupil@example.org", password_hash=self.password, email_verified_at=self.now,
-                       role=m.UserRoleEnum.student, student=m.Student(full_name="Ученик"))
+                       role=m.UserRoleEnum.student, student=m.Student(full_name="Ученик", institute="IPGS"))
         peer = m.User(email="other@example.org", password_hash=self.password, email_verified_at=self.now,
-                      role=m.UserRoleEnum.student, student=m.Student(full_name="Другой ученик"))
+                      role=m.UserRoleEnum.student, student=m.Student(full_name="Другой ученик", institute="Старое название"))
         mentor = m.User(email="mentor@example.org", password_hash=self.password, email_verified_at=self.now,
                         role=m.UserRoleEnum.mentor, mentor=m.Mentor(full_name="Наставник"))
         first, second, new_team = (m.Group(name=n, block_id=b) for n, b in (("А", 1), ("Б", 2), ("В", 2)))
@@ -221,7 +526,8 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
                 db.add(m.GroupLessonSchedule(lesson_id=lesson.id, group_id=group.id,
                        ends_at=self.now + timedelta(days=days), homework_due_at=self.now + timedelta(days=2)))
             db.add(m.StudentBlockScore(student_id=pupil.id, block_id=2, day1=4, total=4))
-            question = m.LessonTest(lesson_id=quiz.id, question="Выберите ответ", options=["А", "Б"], correct_answer="А")
+            question = m.LessonTest(lesson_id=quiz.id, question="Выберите ответ",
+                                    options=["А", " Б "], correct_answer="А")
             late_question = m.LessonTest(lesson_id=late.id, question="Ответ", correct_answer="Да")
             db.add_all([question, late_question])
 
@@ -246,15 +552,21 @@ class SchoolTests(unittest.IsolatedAsyncioTestCase):
         for path in ("/student-rating", "/account/attendance", f"/students/{pupil.id}", "/export/download",
                      f"/mentors/block/2/group/{second.id}/students", f"/mentors/block/2/group/{second.id}/tests"):
             self.assertEqual((await student.get(path)).status_code, 403, path)
+        old_rating = (await organizer.get("/student-rating")).raise_for_status().json()
+        self.assertEqual({row["id"]: row["institute"] for row in old_rating}, {pupil.id: "ИПГС", peer.id: None})
+        filtered = (await organizer.get("/student-rating", params={"institute": "IPGS"})).raise_for_status().json()
+        self.assertEqual([(row["id"], row["score"]) for row in filtered], [(pupil.id, 4)])
         self.assertEqual((await mark(first, future, 2)).status_code, 409)
         self.assertEqual((await mark(new_team, b, 2)).status_code, 403)
         self.assertEqual((await mark(second, b, -1)).status_code, 422)
         self.assertEqual((await mark(first, a, 0)).status_code, 204)
         self.assertEqual((await mark(second, quiz, 2147483647)).status_code, 204)
+        filtered = (await organizer.get("/student-rating", params={"institute": "IPGS"})).raise_for_status().json()
+        self.assertEqual(filtered[0]["score"], 4 + 2147483647)
         test_path = f"/api/lessons/{quiz.id}/test"
         public = (await student.get(test_path)).raise_for_status().json()
         self.assertEqual(set(public["questions"][0]), {"id", "text", "options"})
-        for answer, status in (("Нет такого варианта", 422), ("Б", 204)):
+        for answer, status in (("Нет такого варианта", 422), (" Б ", 204)):
             response = await student.put(test_path, headers=sh, json={"answers": {str(question.id): answer}})
             self.assertEqual(response.status_code, status)
         self.assertEqual((await streak())["length"], 2)

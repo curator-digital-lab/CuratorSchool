@@ -20,17 +20,13 @@ from app.routes.accounts import accounts_router
 from app.routes.academy import academy_router
 from app.routes.telegram import telegram_router
 from app.services.mail import notification_worker
+from app.services.telegram import telegram_polling_worker
 
 from app.config import app_settings
 
 
-# --- Middleware для принудительной подмены схемы по X-Forwarded-Proto ---
-
-
-class ForceHTTPSMiddleware(BaseHTTPMiddleware):
+class NoStoreMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        if request.headers.get("x-forwarded-proto", "http") == "https":
-            request.scope["scheme"] = "https"
         response = await call_next(request)
         response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -38,12 +34,17 @@ class ForceHTTPSMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(_app):
-    task = asyncio.create_task(notification_worker()) if app_settings.SMTP_HOST and app_settings.MAIL_FROM else None
+    tasks = []
+    if app_settings.SMTP_HOST and app_settings.MAIL_FROM:
+        tasks.append(asyncio.create_task(notification_worker()))
+    if app_settings.TELEGRAM_TRANSPORT == "polling" and app_settings.telegram_available:
+        tasks.append(asyncio.create_task(telegram_polling_worker()))
     try:
         yield
     finally:
-        if task:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
 
@@ -58,7 +59,7 @@ app.add_middleware(
     https_only=app_settings.SESSION_HTTPS_ONLY,
 )
 
-app.add_middleware(ForceHTTPSMiddleware)
+app.add_middleware(NoStoreMiddleware)
 
 
 @app.exception_handler(RequestValidationError)

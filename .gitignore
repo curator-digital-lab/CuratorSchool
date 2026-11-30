@@ -1,10 +1,17 @@
 test.py
-
-
 __pycache__/
-**/__pycache__/
-.idea
-
-# Virtual environment
+.idea/
+.venv/
 venv/
+
 .env
+.env.*
+!.env.example
+
+/local-data/
+*.dump
+*.backup
+*.db
+*.sqlite
+*.sqlite3
+*.log

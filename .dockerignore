@@ -1,4 +1,9 @@
 .env
+.env.*
 .git
 venv
+.venv
+local-data
+*.dump
+*.backup
 **/__pycache__/

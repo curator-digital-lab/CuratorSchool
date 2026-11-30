@@ -11,6 +11,11 @@ async def migrate():
         await connection.execute(text("SELECT pg_advisory_xact_lock(692940178)"))
         await connection.run_sync(Base.metadata.create_all)
         await connection.execute(text("""
+            ALTER TABLE telegram_challenges
+                ADD COLUMN IF NOT EXISTS telegram_label varchar(255),
+                ADD COLUMN IF NOT EXISTS invalid_code_attempts integer NOT NULL DEFAULT 0
+        """))
+        await connection.execute(text("""
             ALTER TABLE users
                 ADD COLUMN IF NOT EXISTS email_verified_at timestamptz,
                 ADD COLUMN IF NOT EXISTS email_verification_digest varchar(64),

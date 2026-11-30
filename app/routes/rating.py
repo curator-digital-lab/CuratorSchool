@@ -45,6 +45,14 @@ class StudentRatingSchema(BaseModel):
     score: int
 
 
+def rating_institute(value: str | None) -> InstituteEnumSchema | None:
+    try:
+        return InstituteEnumSchema(value)
+    except ValueError:
+        label = INSTITUTE_MAP.get(value)
+        return InstituteEnumSchema(label) if label else None
+
+
 # ================================ ROUTES-FRONT ================================ #
 
 @rating_router.get("/rating", include_in_schema=False)
@@ -85,8 +93,7 @@ async def student_rating(
         .order_by(func.coalesce(func.sum(StudentBlockScore.total), 0).desc())
     )
     if institute:
-        institute = INSTITUTE_MAP[institute.value]
-        stmt = stmt.where(Student.institute == institute)
+        stmt = stmt.where(Student.institute.in_((institute.value, INSTITUTE_MAP[institute.value])))
 
     result = await session.execute(stmt)
     students = result.all()
@@ -95,7 +102,7 @@ async def student_rating(
         StudentRatingSchema(
             id=student.user_id,
             full_name=student.full_name,
-            institute=InstituteEnumSchema(student.institute) if student.institute else None,
+            institute=rating_institute(student.institute),
             tg_link=student.tg_link,
             score=student.score,
         )

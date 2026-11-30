@@ -46,6 +46,7 @@ def account_page(request: Request, page: str, *, status: int = 200, **context):
             "page": page,
             "csrf": csrf_token(request),
             "telegram_available": app_settings.telegram_available,
+            "telegram_login_available": app_settings.telegram_login_available,
             "password_min_length": PASSWORD_MIN_LENGTH,
             **context,
         },

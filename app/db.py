@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
-from app.models import Base
 from app.config import app_settings
 
 engine = create_async_engine(
@@ -18,6 +17,7 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_recycle=3600,
     echo=False,
+    hide_parameters=True,
 )
 
 async_session_maker = async_sessionmaker(

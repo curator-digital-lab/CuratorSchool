@@ -12,6 +12,7 @@ from app.models import (
     StudentStateEnum, TestAnswer, TestAttempt, User, UserRoleEnum,
 )
 from app.routes.accounts import CSRF, Db, account_page, landing, redirect
+from app.routes.rating import student_rating_cache
 from app.services.academy import (
     LEGACY_DAYS, TRAINING_BLOCKS, StreakStatus, available_mentors, enrollments, load_progress, lock_student, mark_attendance,
     restore_streak, set_schedule, student_calendar, student_progress,
@@ -20,7 +21,7 @@ from app.services.academy import (
 academy_router = APIRouter(tags=["Обучение"])
 SCHOOL_TIMEZONE = ZoneInfo("Europe/Moscow")
 Points = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
-Answer = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000, pattern=r"^[^\x00]+$")]
+Answer = Annotated[str, StringConstraints(min_length=1, max_length=4000, pattern=r"^[^\x00]+$")]
 
 
 class AttendanceInput(BaseModel):
@@ -187,9 +188,13 @@ async def submit_test(db: Db, student_id: int, lesson_id: int, submission: TestS
         options = dict(question_options(question.options))
         if options and answer not in options:
             raise HTTPException(422, "Выберите один из предложенных вариантов ответа")
+        if not options:
+            answer = answer.strip()
+            if not answer:
+                raise HTTPException(422, "Ответьте на все вопросы теста")
         label = options.get(answer, answer)
         correct = question.correct_answer.strip().casefold()
-        is_correct = correct in (answer.casefold(), label.strip().casefold())
+        is_correct = correct in (answer.strip().casefold(), label.strip().casefold())
         answers.append(TestAnswer(question_id=question.id, selected_answer=answer, is_correct=is_correct))
     now = utc_now()
     db.add(TestAttempt(
@@ -240,6 +245,7 @@ async def homework_submit_from_cabinet(lesson_id: int, request: Request, user: S
                     dependencies=CSRF, status_code=204)
 async def attendance_update(group_id: int, lesson_id: int, student_id: int, user: MentorUser, db: Db, mark: AttendanceInput):
     await mark_attendance(db, user.id, group_id, lesson_id, student_id, mark.points)
+    student_rating_cache.clear()
     return Response(status_code=204)
 
 
@@ -298,6 +304,7 @@ async def attendance_form(user: MentorUser, db: Db, group_id: Annotated[int, For
                           lesson_id: Annotated[int, Form()], student_id: Annotated[int, Form()],
                           points: Annotated[int, Form(ge=0, le=2**31 - 1)]):
     await mark_attendance(db, user.id, group_id, lesson_id, student_id, points)
+    student_rating_cache.clear()
     return redirect(f"/account/attendance?group_id={group_id}&lesson_id={lesson_id}")
 
 

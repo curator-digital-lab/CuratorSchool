@@ -1,39 +1,59 @@
-## Сводка
+# Школа кураторов НИУ МГСУ
 
-### 1) Заменил `load_dotenv` на `pydantic_settings`
-Добавил файл `config.py`, туда вынес переменные из `.env` и прочие константы
+Панель организатора и личные кабинеты учеников и наставников. Приложение использует FastAPI,
+шаблоны Jinja2 и PostgreSQL. В базе хранятся профили, команды, расписание, посещаемость, тесты,
+серии, данные для входа и очередь писем.
 
-### 2) Отрефакторил `models.py`, поменял стиль на 2.0
-В таблице `StudentBlockScore` добавил для поля `updated_at` автообновление. Строка 309
+## Локальный запуск
 
-### 3) Исправил ошибку с `templates.TemplateResponse`
-До этого был неправильный порядок передаваемых аргументов.
+Подготовьте Python 3.11 или 3.12 и PostgreSQL. Создайте пустую локальную базу `school_demo`
+и отдельного пользователя PostgreSQL с правами владельца этой базы.
 
-Было:
-```python
-return templates.TemplateResponse(
-        "login.html",
-        {
-            "request": request,
-            "error": "Неверный токен",
-        }
-    )
+В PowerShell из папки проекта выполните:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32)); print(secrets.token_urlsafe(32))"
 ```
 
-Стало:
-```python
-return templates.TemplateResponse(
-           name="login.html",
-           context={
-               "request": request,
-               "error": "Неверный токен",
-           },
-           request=request
-       )
+Для установленного Python 3.11 используйте `py -3.11`. Под Linux и macOS создайте окружение
+командой `python3 -m venv .venv` и запускайте Python через `.venv/bin/python`.
+Скопируйте шаблон только при первом запуске. В `.env` укажите свою строку `DATABASE_URL`
+в формате `postgresql+asyncpg://...`. Впишите первый сгенерированный ключ в `SECRET_KEY`,
+второй — в `ADMIN_TOKEN` для входа организатора.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.migrate
+.\.venv\Scripts\python.exe -m app.seed_demo
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### 4) Добавил ручку `/student-rating` в `rating.py`
-Также решил добавить кеш для нее, для этого добавил библиотеку `cachetools`
+`app.seed_demo` выполняется один раз для пустой локальной базы. Он создаёт два учебных блока,
+команды, занятия, один домашний тест и демо-аккаунты. Пароль выводится в терминале после заполнения.
+Для базы с существующими данными достаточно миграции.
+
+- Ученик входит как `student@example.org`, наставник — как `mentor@example.org`.
+- Организатор использует значение `ADMIN_TOKEN` в разделе «Вход организатора по токену».
+- Страница входа открывается по адресу `http://localhost:8000/login`.
+- Для проверки регистрации и восстановления по почте запустите Mailpit с SMTP-портом `1025`.
+  Почтовый интерфейс Mailpit по умолчанию доступен на `http://localhost:8025`.
+
+Для проверки кода установите зависимости из `requirements-dev.txt`, задайте
+`SCHOOL_TEST_DATABASE_URL` для отдельной тестовой PostgreSQL и запустите
+`python -m unittest discover -s tests -v`. Учётная запись PostgreSQL должна иметь право создавать
+схемы в тестовой базе. Тесты сами создают отдельную схему для каждого сценария и удаляют её после проверки.
+
+## Структура проекта
+
+| Где | Что находится |
+| --- | --- |
+| `app/models.py`, `app/migrate.py` | Схема PostgreSQL и миграции |
+| `app/routes/academy.py`, `app/services/academy.py` | Расписание, посещаемость, домашние тесты, серии и рейтинг |
+| `app/routes/accounts.py`, `app/services/mail.py` | Регистрация, подтверждение почты, восстановление и очередь писем |
+| `app/routes/telegram.py`, `app/services/telegram.py`, `app/services/telegram_login.py` | Привязка, восстановление, отвязка и официальный вход Telegram |
+| `app/templates/`, `tests/test_school.py` | HTML-интерфейс и интеграционные проверки |
 
 ## Кабинет, посещаемость и серии
 
@@ -74,7 +94,7 @@ return templates.TemplateResponse(
 почтового сервера и Telegram-бота. Для развёртывания используйте HTTPS.
 
 ```dotenv
-PUBLIC_BASE_URL=https://school.example.org
+PUBLIC_BASE_URL=https://curatorschool.ru
 SESSION_HTTPS_ONLY=true
 SMTP_HOST=smtp.example.org
 SMTP_PORT=587
@@ -82,9 +102,11 @@ SMTP_SECURITY=starttls
 SMTP_USERNAME=
 SMTP_PASSWORD=
 MAIL_FROM=
-TELEGRAM_BOT_USERNAME=
+TELEGRAM_BOT_USERNAME=CuratorSchoolLoginBot
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_WEBHOOK_SECRET=
+TELEGRAM_LOGIN_CLIENT_ID=
+TELEGRAM_LOGIN_CLIENT_SECRET=
 ```
 
 Для режима SMTP с TLS при соединении укажите `SMTP_SECURITY=ssl` и порт провайдера (обычно 465).
@@ -94,9 +116,14 @@ TELEGRAM_WEBHOOK_SECRET=
 Ссылки подтверждения действуют 24 часа, ссылки сброса пароля — 30 минут.
 Повторный запрос письма после минутного интервала заменяет предыдущую ссылку того же назначения.
 
-Перед запуском новой версии примените миграцию к PostgreSQL. Повторный запуск миграции безопасен.
+Перед запуском новой версии сделайте резервную копию PostgreSQL и примените миграцию. Повторный запуск миграции безопасен.
 Если найдены адреса, различающиеся только регистром, сначала разберите дубликаты вручную.
 У существующих учётных записей без отметки о подтверждении сайт запросит его при первом входе после обновления.
+
+Docker Compose ожидает существующую PostgreSQL и внешнюю сеть `web`, через которую reverse proxy
+подключается к контейнеру. Укажите адрес или подсеть доверенного reverse proxy в `FORWARDED_ALLOW_IPS`
+и передавайте `X-Forwarded-Proto` и `X-Forwarded-For`. Для запуска вне Docker задайте
+`FORWARDED_ALLOW_IPS` в окружении процесса Uvicorn, если используете reverse proxy.
 
 ```sh
 docker compose build web
@@ -106,15 +133,71 @@ docker compose up -d web
 
 Для запуска вне Docker выполните `python -m app.migrate`, затем `uvicorn app.main:app`.
 
-Для интеграционных проверок установите тестовую зависимость `httpx` и задайте
-`SCHOOL_TEST_DATABASE_URL` в формате `postgresql+asyncpg://...` для тестовой PostgreSQL.
-Команда `python -m unittest discover -s tests -v` создаёт и удаляет отдельную схему для каждого сценария.
+Учебные данные для реального развёртывания берутся из действующей PostgreSQL или её резервной копии.
+Справочник занятий и вопросов хранится в `lessons` и `lesson_tests`. В панели организатора
+настраиваются команды, наставники, даты занятий и сроки сдачи тестов.
 
-Зарегистрируйте webhook методом `setWebhook` для своего Telegram-бота. Передайте
-`url=https://school.example.org/account/telegram/webhook`, `allowed_updates=["message"]`
-и `secret_token` со значением `TELEGRAM_WEBHOOK_SECRET`. Сгенерируйте для него случайное значение
-длиной от 32 символов из букв, цифр, дефиса и подчёркивания.
-Для входа, привязки и восстановления нужен код из личного чата с ботом.
-[Документация Telegram Bot API](https://core.telegram.org/bots/api#setwebhook)
+В GitHub передаются исходники, шаблон `.env.example` и тесты. Рабочий `.env`, файлы PostgreSQL,
+резервные копии, выгрузки и журналы храните отдельно. Для передачи доступа используйте свой менеджер секретов
+или панель хостинга. Для почтовых проверок и демо используйте отдельную базу.
+
+## Подключение Telegram
+
+### Локально, без публичного HTTPS
+
+Для локальной проверки укажите в настройках запуска со своей локальной PostgreSQL:
+
+```dotenv
+PUBLIC_BASE_URL=http://localhost:8000
+SESSION_HTTPS_ONLY=false
+TELEGRAM_TRANSPORT=polling
+TELEGRAM_BOT_USERNAME=CuratorSchoolLoginBot
+TELEGRAM_BOT_TOKEN=
+```
+
+Вставьте токен из BotFather в `TELEGRAM_BOT_TOKEN`, примените миграцию и запустите один экземпляр
+приложения с `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`.
+Сайт сам читает сообщения бота через Bot API. Ему нужен исходящий доступ к `api.telegram.org`.
+Для локального режима секрет webhook не нужен. Если у бота уже зарегистрирован webhook,
+приём сообщений остановится с пояснением в журнале. Он сохранит существующую настройку бота.
+[Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+На `http://localhost:8000/login` войдите с паролем, выберите «Привязать Telegram» в кабинете
+и нажмите «Запустить» у бота. Вернитесь на открытую страницу, проверьте показанный аккаунт
+и подтвердите привязку. Для восстановления нужен код из шести цифр.
+Проверьте отвязку в кабинете с текущим паролем. Открывайте бота со страницы нужного действия,
+чтобы в Telegram передался одноразовый запрос.
+
+### Привязка и восстановление на сервере через webhook
+
+1. Для `curatorschool.ru` используйте [@CuratorSchoolLoginBot](https://t.me/CuratorSchoolLoginBot). Укажите имя бота без `@` и токен из [@BotFather](https://t.me/BotFather) в серверных
+   `TELEGRAM_BOT_USERNAME` и `TELEGRAM_BOT_TOKEN`, а также задайте `TELEGRAM_TRANSPORT=webhook`. Сгенерируйте отдельный `TELEGRAM_WEBHOOK_SECRET`
+   командой `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Храните оба секрета в серверном `.env`.
+2. Примените миграцию и перезапустите приложение с обновлёнными настройками. HTTPS на домене
+   должен передавать POST-запросы на `https://curatorschool.ru/account/telegram/webhook` в FastAPI вместе
+   с заголовком `X-Telegram-Bot-Api-Secret-Token`.
+3. Зарегистрируйте адрес в Telegram командой `python -m app.telegram_webhook --apply`.
+   Команда проверяет имя бота и ответ сайта, затем регистрирует приём сообщений. Если для бота уже указан
+   webhook на другом адресе, команда остановится. Для проверки статуса запустите ту же команду без `--apply`.
+   Для Docker используйте `docker compose exec web python -m app.telegram_webhook --apply`.
+   [Документация Telegram Bot API](https://core.telegram.org/bots/api#setwebhook)
+4. Войдите на сайт и откройте «Привязать Telegram» в личном кабинете. Откройте бота, нажмите «Запустить»
+   и подтвердите показанный Telegram-аккаунт на открытой странице. Для восстановления нужен код из шести цифр,
+   для отвязки — текущий пароль.
+
+### Официальный вход на сайт через Telegram
+
+1. В [@BotFather](https://t.me/BotFather) откройте настройки `@CuratorSchoolLoginBot` и раздел **Login Widget**.
+   В **Allowed URLs** добавьте `https://curatorschool.ru` и точный адрес возврата
+   `https://curatorschool.ru/account/telegram/login/callback`. Оставьте алгоритм подписи `RS256`.
+2. Запишите выданные в этом разделе **Client ID** и **Client Secret** в серверные
+   `TELEGRAM_LOGIN_CLIENT_ID` и `TELEGRAM_LOGIN_CLIENT_SECRET` и перезапустите сайт с обновлённым кодом
+   и зависимостями. При рабочем HTTPS кнопка «Войти через Telegram» будет открывать страницу авторизации
+   Telegram, которая вернёт пользователя на сайт после подтверждения.
+3. Проверьте вход для существующей учётной записи с привязанным Telegram. Сайт находит профиль по
+   подтверждённому Telegram ID. Для этой проверки не требуется запускать команду `setWebhook`.
+
+Обычный локальный запуск по HTTP подходит для привязки и восстановления через бота. Официальный вход
+использует зарегистрированный HTTPS-адрес. [Документация Telegram Login](https://core.telegram.org/bots/telegram-login#registering-your-allowed-urls)
 
 
